@@ -214,6 +214,17 @@ mutation can canonicalize the edited region or file depending on kind.
 Add `--diff` when you want the preview as a focused before/after patch instead
 of the full rendered file.
 
+## Extension API shape
+
+Plugin authors can stay on the document-level surface for ordinary use:
+`parseOcDocument(raw, { fileName })`, `resolveOcPath(ast, path)`,
+`setOcPath(ast, path, value)`, and `emitOcDocument(ast)`. The document parser
+infers markdown, JSONC, or JSONL from the filename, while emit dispatches from
+the AST kind.
+
+The per-kind parsers and emitters remain available for low-level callers that
+already need concrete markdown, JSONC, or JSONL behavior.
+
 ## Examples
 
 ```bash
