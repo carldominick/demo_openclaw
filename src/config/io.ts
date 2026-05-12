@@ -879,10 +879,9 @@ export type ConfigIoDeps = {
   configPath?: string;
   logger?: Pick<typeof console, "error" | "warn">;
   measure?: ConfigSnapshotReadMeasure;
-  suppressFutureVersionWarning?: boolean;
   observe?: boolean;
+  suppressFutureVersionWarning?: boolean;
 };
-
 export type ConfigSnapshotReadOptions = {
   measure?: ConfigSnapshotReadMeasure;
   observe?: boolean;
