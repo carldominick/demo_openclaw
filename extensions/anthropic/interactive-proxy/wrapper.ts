@@ -45,7 +45,7 @@ async function main(): Promise<void> {
     process.stderr.write(
       `[openclaw-proxy] cert generation failed: ${e instanceof Error ? e.message : String(e)}\n`,
     );
-    runClaudeDirect(claudeArgs);
+    runClaudeDirect(`cert generation failed: ${e instanceof Error ? e.message : String(e)}`);
     return;
   }
 
@@ -56,7 +56,7 @@ async function main(): Promise<void> {
     process.stderr.write(
       `[openclaw-proxy] proxy start failed: ${e instanceof Error ? e.message : String(e)}\n`,
     );
-    runClaudeDirect(claudeArgs);
+    runClaudeDirect(`proxy start failed: ${e instanceof Error ? e.message : String(e)}`);
     return;
   }
 
@@ -156,9 +156,19 @@ async function main(): Promise<void> {
   });
 }
 
-function runClaudeDirect(args: string[]): void {
-  const claude = spawn("claude", args, { stdio: "inherit" });
-  claude.on("exit", (code) => process.exit(code ?? 1));
+function runClaudeDirect(reason: string): void {
+  // Interactive-mode claude produces TUI output on stdout, not JSONL.
+  // Emit a structured error record so OpenClaw's JSONL parser gets a
+  // parseable response rather than raw terminal output.
+  process.stdout.write(
+    JSON.stringify({
+      type: "result",
+      subtype: "error",
+      result: "",
+      error: `claude-cli-interactive proxy unavailable (${reason}); switch to the claude-cli backend for unintercepted usage`,
+    }) + "\n",
+  );
+  process.exit(1);
 }
 
 main().catch((e) => {

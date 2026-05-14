@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -57,6 +57,56 @@ function isCertValid(bin: string, certPath: string): boolean {
   }
 }
 
+function allCertsValid(
+  openssl: string,
+  caPath: string,
+  caKeyPath: string,
+  leafCertPath: string,
+  leafKeyPath: string,
+): boolean {
+  return (
+    existsSync(caPath) &&
+    existsSync(caKeyPath) &&
+    existsSync(leafCertPath) &&
+    existsSync(leafKeyPath) &&
+    isCertValid(openssl, caPath) &&
+    isCertValid(openssl, leafCertPath)
+  );
+}
+
+// Exclusive file lock so two wrapper processes starting simultaneously (e.g. first
+// run or expiry) don't interleave cert generation and produce a mismatched CA/leaf
+// pair. Uses O_EXCL atomic create as the mutex; stale locks (process died) are
+// broken after a 15 s timeout.
+function withCertLock<T>(fn: () => T): T {
+  const lockPath = join(CERT_DIR, ".gen.lock");
+  mkdirSync(CERT_DIR, { recursive: true });
+
+  const deadline = Date.now() + 15_000;
+  let fd = -1;
+  while (fd < 0) {
+    try {
+      fd = openSync(lockPath, "wx"); // atomic O_EXCL — fails if lock exists
+    } catch {
+      if (Date.now() > deadline) {
+        // Stale lock from a process that died — break it and re-acquire.
+        try { unlinkSync(lockPath); } catch {}
+        fd = openSync(lockPath, "wx");
+        break;
+      }
+      // Brief busy-wait: Atomics.wait works in the main thread on both Node and Bun.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+
+  try {
+    return fn();
+  } finally {
+    closeSync(fd);
+    try { unlinkSync(lockPath); } catch {}
+  }
+}
+
 export function ensureCerts(): CertPaths {
   const caPath = join(CERT_DIR, "ca.crt");
   const caKeyPath = join(CERT_DIR, "ca.key");
@@ -65,76 +115,77 @@ export function ensureCerts(): CertPaths {
 
   const openssl = findOpenssl();
 
-  // Re-use existing certs only if all four files exist and neither cert has expired.
-  if (
-    existsSync(caPath) &&
-    existsSync(caKeyPath) &&
-    existsSync(leafCertPath) &&
-    existsSync(leafKeyPath) &&
-    isCertValid(openssl, caPath) &&
-    isCertValid(openssl, leafCertPath)
-  ) {
+  // Fast path: all four files exist and neither cert has expired — no lock needed.
+  if (allCertsValid(openssl, caPath, caKeyPath, leafCertPath, leafKeyPath)) {
     return { caPath, caKeyPath, leafCertPath, leafKeyPath };
   }
 
-  // Remove stale cert files before regenerating so there is never a window where
-  // a new CA key is paired with an old leaf cert (or vice versa).
-  for (const p of [caPath, caKeyPath, leafCertPath, leafKeyPath]) {
-    if (existsSync(p)) rmSync(p);
-  }
+  return withCertLock(() => {
+    // Re-check inside lock: another process may have generated valid certs while
+    // we were waiting.
+    if (allCertsValid(openssl, caPath, caKeyPath, leafCertPath, leafKeyPath)) {
+      return { caPath, caKeyPath, leafCertPath, leafKeyPath };
+    }
 
-  mkdirSync(CERT_DIR, { recursive: true });
-  const csrPath = join(CERT_DIR, "leaf.csr");
-  const extPath = join(CERT_DIR, "leaf.ext");
+    // Remove stale cert files before regenerating so there is never a window where
+    // a new CA key is paired with an old leaf cert (or vice versa).
+    for (const p of [caPath, caKeyPath, leafCertPath, leafKeyPath]) {
+      if (existsSync(p)) rmSync(p);
+    }
 
-  // CA key + self-signed cert
-  runOpenssl(openssl, ["genrsa", "-out", caKeyPath, "2048"]);
-  runOpenssl(openssl, [
-    "req", "-x509", "-new", "-nodes",
-    "-key", caKeyPath,
-    "-sha256", "-days", CERT_DAYS,
-    "-subj", "/CN=OpenClaw Proxy CA",
-    "-out", caPath,
-  ]);
+    mkdirSync(CERT_DIR, { recursive: true });
+    const csrPath = join(CERT_DIR, "leaf.csr");
+    const extPath = join(CERT_DIR, "leaf.ext");
 
-  // Leaf key + CSR
-  runOpenssl(openssl, ["genrsa", "-out", leafKeyPath, "2048"]);
-  runOpenssl(openssl, [
-    "req", "-new",
-    "-key", leafKeyPath,
-    "-subj", "/CN=api.anthropic.com",
-    "-out", csrPath,
-  ]);
+    // CA key + self-signed cert
+    runOpenssl(openssl, ["genrsa", "-out", caKeyPath, "2048"]);
+    runOpenssl(openssl, [
+      "req", "-x509", "-new", "-nodes",
+      "-key", caKeyPath,
+      "-sha256", "-days", CERT_DAYS,
+      "-subj", "/CN=OpenClaw Proxy CA",
+      "-out", caPath,
+    ]);
 
-  // SAN extension file
-  writeFileSync(extPath, [
-    "authorityKeyIdentifier=keyid,issuer",
-    "basicConstraints=CA:FALSE",
-    "keyUsage=digitalSignature,keyEncipherment",
-    "subjectAltName=@alt_names",
-    "",
-    "[alt_names]",
-    "DNS.1=api.anthropic.com",
-    "DNS.2=statsig.anthropic.com",
-    "DNS.3=console.anthropic.com",
-  ].join("\n"));
+    // Leaf key + CSR
+    runOpenssl(openssl, ["genrsa", "-out", leafKeyPath, "2048"]);
+    runOpenssl(openssl, [
+      "req", "-new",
+      "-key", leafKeyPath,
+      "-subj", "/CN=api.anthropic.com",
+      "-out", csrPath,
+    ]);
 
-  runOpenssl(openssl, [
-    "x509", "-req",
-    "-in", csrPath,
-    "-CA", caPath, "-CAkey", caKeyPath, "-CAcreateserial",
-    "-out", leafCertPath,
-    "-days", CERT_DAYS, "-sha256",
-    "-extfile", extPath,
-  ]);
+    // SAN extension file
+    writeFileSync(extPath, [
+      "authorityKeyIdentifier=keyid,issuer",
+      "basicConstraints=CA:FALSE",
+      "keyUsage=digitalSignature,keyEncipherment",
+      "subjectAltName=@alt_names",
+      "",
+      "[alt_names]",
+      "DNS.1=api.anthropic.com",
+      "DNS.2=statsig.anthropic.com",
+      "DNS.3=console.anthropic.com",
+    ].join("\n"));
 
-  // Restrict private-key access on Unix. On Windows, C:\Users\<user>\ inherits
-  // a user-private NTFS ACL by default, so CERT_DIR under ~/.openclaw/ is
-  // already inaccessible to other local accounts without explicit chmod.
-  if (process.platform !== "win32") {
-    chmodSync(caKeyPath, 0o600);
-    chmodSync(leafKeyPath, 0o600);
-  }
+    runOpenssl(openssl, [
+      "x509", "-req",
+      "-in", csrPath,
+      "-CA", caPath, "-CAkey", caKeyPath, "-CAcreateserial",
+      "-out", leafCertPath,
+      "-days", CERT_DAYS, "-sha256",
+      "-extfile", extPath,
+    ]);
 
-  return { caPath, caKeyPath, leafCertPath, leafKeyPath };
+    // Restrict private-key access on Unix. On Windows, C:\Users\<user>\ inherits
+    // a user-private NTFS ACL by default, so CERT_DIR under ~/.openclaw/ is
+    // already inaccessible to other local accounts without explicit chmod.
+    if (process.platform !== "win32") {
+      chmodSync(caKeyPath, 0o600);
+      chmodSync(leafKeyPath, 0o600);
+    }
+
+    return { caPath, caKeyPath, leafCertPath, leafKeyPath };
+  });
 }
