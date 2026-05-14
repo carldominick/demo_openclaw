@@ -2,6 +2,12 @@
 
 Docs: https://docs.openclaw.ai
 
+## Unreleased
+
+### Changes
+
+- Context engines: let plugins intercept Pi auto-compaction events with their own replacement summaries. (#81164) Thanks @100yenadmin.
+
 ## 2026.5.14
 
 ### Changes
