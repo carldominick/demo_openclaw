@@ -46,6 +46,13 @@ function stripPModeArgs(args: readonly string[]): string[] {
   return result;
 }
 
+// Filter inherited claude-cli args for use here: drop -p-mode flags and prepend
+// WRAPPER_PATH so `bun` always receives the wrapper script as its first arg
+// (the merge REPLACES args wholesale, so the inherited list must be complete).
+function makeInheritFilter(wrapperPath: string): (args: readonly string[]) => string[] {
+  return (args) => [wrapperPath, ...stripPModeArgs(args)];
+}
+
 // Resolve wrapper path relative to this module at runtime so it works whether
 // the plugin is loaded from source (wrapper.ts) or compiled dist (wrapper.js).
 function resolveWrapperPath(): string {
@@ -124,7 +131,7 @@ export function buildAnthropicInteractiveCliBackend(): CliBackendPlugin {
     resolveExecutionArgs: resolveClaudeCliExecutionArgs,
     inheritUserConfigFrom: {
       backendId: CLAUDE_CLI_BACKEND_ID,
-      filterArgs: stripPModeArgs,
+      filterArgs: makeInheritFilter(WRAPPER_PATH),
     },
   };
 }
