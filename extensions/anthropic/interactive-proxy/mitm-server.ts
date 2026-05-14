@@ -29,11 +29,6 @@ export type MitmProxyHandle = {
 const UPSTREAM_HOST = "api.anthropic.com";
 const UPSTREAM_PORT = 443;
 
-function pickPort(base: number): number {
-  // caller can pass a random base; we keep it simple and just use what's given
-  return base;
-}
-
 export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle> {
   const thinkingHandlers: Array<(evt: ProxyThinkingEvent) => void> = [];
 

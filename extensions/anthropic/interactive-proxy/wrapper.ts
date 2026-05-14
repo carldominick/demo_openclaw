@@ -3,9 +3,9 @@
  * OpenClaw interactive proxy wrapper.
  *
  * Spawned by OpenClaw as the CLI command for the claude-cli-interactive backend.
- * Starts the MITM proxy, runs claude with -p but without the Agent SDK credit
- * path, and interleaves thinking_delta events as synthetic partial assistant
- * messages so the reasoning lane receives streaming thinking content.
+ * Starts the MITM proxy, runs claude with -p, and interleaves synthetic
+ * stream_event thinking_delta records so the reasoning lane receives the
+ * plaintext thinking content that claude.exe would otherwise encrypt.
  *
  * Usage (OpenClaw passes all claude args after the script path):
  *   bun /path/to/wrapper.js [claude -p args...]
@@ -56,70 +56,26 @@ async function main(): Promise<void> {
     return;
   }
 
-  // State accumulated from the proxy SSE tap
-  let pendingThinking: Array<{ messageId: string; model: string; text: string }> = [];
-  let currentMessageId = "";
-  let currentModel = "";
-  let currentSessionId = "";
-  let initEmitted = false;
-
+  // Emit each thinking chunk immediately as a stream_event record so the
+  // reasoning bridge (cli-output.ts) can process thinking_delta events the
+  // same way it handles them from native claude stream-json output.
+  // Index 0 matches the Anthropic API's thinking block placement.
   proxy.onThinking((evt) => {
-    if (!currentMessageId && evt.messageId) currentMessageId = evt.messageId;
-    if (!currentModel && evt.model) currentModel = evt.model;
-
-    pendingThinking.push({
-      messageId: evt.messageId || currentMessageId,
-      model: evt.model || currentModel,
-      text: evt.thinkingChunk,
-    });
-    dbg("thinking chunk len:", evt.thinkingChunk.length);
-    maybeFlushThinking();
-  });
-
-  let accumulatedThinking = "";
-
-  function maybeFlushThinking(): void {
-    if (pendingThinking.length === 0) return;
-    // We need at least the message ID before emitting — buffer until first JSONL arrives
-    const msgId = pendingThinking[0]?.messageId || currentMessageId;
-    if (!msgId) return;
-
-    for (const chunk of pendingThinking) {
-      accumulatedThinking += chunk.text;
-    }
-    pendingThinking = [];
-
-    const model = currentModel || "claude-cli";
-    const partial = {
-      type: "assistant",
-      message: {
-        id: msgId,
-        type: "message",
-        role: "assistant",
-        model,
-        content: [
-          {
-            type: "thinking",
-            thinking: accumulatedThinking,
-          },
-        ],
-        stop_reason: null,
-        stop_sequence: null,
-        usage: null,
+    if (!evt.thinkingChunk) return;
+    const event = {
+      type: "stream_event",
+      event: {
+        type: "content_block_delta",
+        index: 0,
+        delta: {
+          type: "thinking_delta",
+          thinking: evt.thinkingChunk,
+        },
       },
-      is_partial: true,
-      session_id: currentSessionId,
     };
-    process.stdout.write(JSON.stringify(partial) + "\n");
-    dbg("emitted thinking partial, accumulated len:", accumulatedThinking.length);
-  }
-
-  function resetThinkingState(): void {
-    accumulatedThinking = "";
-    pendingThinking = [];
-    currentMessageId = "";
-    currentModel = "";
-  }
+    process.stdout.write(JSON.stringify(event) + "\n");
+    dbg("emitted thinking_delta, len:", evt.thinkingChunk.length);
+  });
 
   // Spawn claude
   const claudeEnv: Record<string, string> = {
@@ -141,37 +97,7 @@ async function main(): Promise<void> {
     lineBuf += chunk.toString("utf8");
     const lines = lineBuf.split("\n");
     lineBuf = lines.pop() ?? "";
-
     for (const line of lines) {
-      if (!line.trim()) {
-        process.stdout.write("\n");
-        continue;
-      }
-
-      // Parse JSONL line to extract state we need for thinking partials
-      try {
-        const event = JSON.parse(line) as Record<string, unknown>;
-        if (event["type"] === "system" && typeof event["session_id"] === "string") {
-          currentSessionId = event["session_id"];
-          initEmitted = true;
-          // Now we have session ID — flush any buffered thinking
-          maybeFlushThinking();
-        }
-        if (event["type"] === "assistant") {
-          const msg = event["message"] as Record<string, unknown> | undefined;
-          if (msg && typeof msg["id"] === "string" && !currentMessageId) {
-            currentMessageId = msg["id"];
-            currentModel = typeof msg["model"] === "string" ? msg["model"] : currentModel;
-          }
-          // After a full assistant message, reset thinking accumulator for next turn
-          if (!event["is_partial"]) {
-            resetThinkingState();
-          }
-        }
-      } catch {
-        // non-JSON line — pass through as-is
-      }
-
       process.stdout.write(line + "\n");
     }
   });

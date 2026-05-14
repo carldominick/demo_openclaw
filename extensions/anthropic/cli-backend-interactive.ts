@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { CliBackendPlugin } from "openclaw/plugin-sdk/cli-backend";
 import {
@@ -19,12 +20,9 @@ import {
 // the plugin is loaded from source (wrapper.ts) or compiled dist (wrapper.js).
 function resolveWrapperPath(): string {
   const selfUrl = import.meta.url;
-  // Try .js first (compiled), fall back to .ts (Bun dev mode)
-  try {
-    return fileURLToPath(new URL("./interactive-proxy/wrapper.js", selfUrl));
-  } catch {
-    return fileURLToPath(new URL("./interactive-proxy/wrapper.ts", selfUrl));
-  }
+  const jsPath = fileURLToPath(new URL("./interactive-proxy/wrapper.js", selfUrl));
+  if (existsSync(jsPath)) return jsPath;
+  return fileURLToPath(new URL("./interactive-proxy/wrapper.ts", selfUrl));
 }
 
 const WRAPPER_PATH = resolveWrapperPath();
@@ -74,6 +72,7 @@ export function buildAnthropicInteractiveCliBackend(): CliBackendPlugin {
         "{sessionId}",
       ],
       output: "jsonl",
+      jsonlDialect: "claude-stream-json",
       liveSession: "claude-stdio",
       input: "stdin",
       modelArg: "--model",
