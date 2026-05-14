@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -77,6 +77,12 @@ export function ensureCerts(): CertPaths {
     return { caPath, caKeyPath, leafCertPath, leafKeyPath };
   }
 
+  // Remove stale cert files before regenerating so there is never a window where
+  // a new CA key is paired with an old leaf cert (or vice versa).
+  for (const p of [caPath, caKeyPath, leafCertPath, leafKeyPath]) {
+    if (existsSync(p)) rmSync(p);
+  }
+
   mkdirSync(CERT_DIR, { recursive: true });
   const csrPath = join(CERT_DIR, "leaf.csr");
   const extPath = join(CERT_DIR, "leaf.ext");
@@ -122,8 +128,9 @@ export function ensureCerts(): CertPaths {
     "-extfile", extPath,
   ]);
 
-  // Restrict private-key access on Unix. On Windows, CERT_DIR inherits the
-  // user's %APPDATA% ACL so the key is already user-private.
+  // Restrict private-key access on Unix. On Windows, C:\Users\<user>\ inherits
+  // a user-private NTFS ACL by default, so CERT_DIR under ~/.openclaw/ is
+  // already inaccessible to other local accounts without explicit chmod.
   if (process.platform !== "win32") {
     chmodSync(caKeyPath, 0o600);
     chmodSync(leafKeyPath, 0o600);
