@@ -80,6 +80,7 @@ describe("registerPolicyDoctorChecks", () => {
       "policy/tools-missing-risk-level",
       "policy/tools-unknown-risk-level",
       "policy/tools-missing-sensitivity-token",
+      "policy/tools-missing-owner",
       "policy/tools-unknown-sensitivity-token",
     ]);
   });
@@ -476,12 +477,12 @@ describe("registerPolicyDoctorChecks", () => {
     expect(result.findings).toEqual([]);
   });
 
-  it("reports governed tools missing risk and sensitivity metadata", async () => {
+  it("reports invalid requireMetadata policy entries", async () => {
     const configPath = join(workspaceDir, "openclaw.jsonc");
     await fs.writeFile(configPath, "{}", "utf-8");
     await fs.writeFile(
       join(workspaceDir, "policy.jsonc"),
-      JSON.stringify({ tools: { settings: { requireRisk: true, requireSensitivity: true } } }),
+      JSON.stringify({ tools: { requireMetadata: ["risk", "unsupported"] } }),
       "utf-8",
     );
     await fs.writeFile(join(workspaceDir, "TOOLS.md"), "## Tools\n\n### deploy\n", "utf-8");
@@ -491,18 +492,50 @@ describe("registerPolicyDoctorChecks", () => {
 
     expect(result.findings).toEqual([
       expect.objectContaining({
-        checkId: "policy/tools-missing-risk-level",
+        checkId: "policy/policy-jsonc-invalid",
         severity: "error",
-        path: "TOOLS.md",
-        ocPath: "oc://TOOLS.md/tools/deploy",
-      }),
-      expect.objectContaining({
-        checkId: "policy/tools-missing-sensitivity-token",
-        severity: "error",
-        path: "TOOLS.md",
-        ocPath: "oc://TOOLS.md/tools/deploy",
+        path: "policy.jsonc",
+        target: "oc://policy.jsonc/tools/requireMetadata/#1",
       }),
     ]);
+  });
+
+  it("reports governed tools missing risk and sensitivity metadata", async () => {
+    const configPath = join(workspaceDir, "openclaw.jsonc");
+    await fs.writeFile(configPath, "{}", "utf-8");
+    await fs.writeFile(
+      join(workspaceDir, "policy.jsonc"),
+      JSON.stringify({ tools: { requireMetadata: ["risk", "sensitivity", "owner"] } }),
+      "utf-8",
+    );
+    await fs.writeFile(join(workspaceDir, "TOOLS.md"), "## Tools\n\n### deploy\n", "utf-8");
+
+    registerPolicyDoctorChecks();
+    const result = await runDoctorLintChecks(ctx(configPath, cfgWithPolicy()));
+
+    expect(result.findings).toHaveLength(3);
+    expect(result.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          checkId: "policy/tools-missing-risk-level",
+          severity: "error",
+          path: "TOOLS.md",
+          ocPath: "oc://TOOLS.md/tools/deploy",
+        }),
+        expect.objectContaining({
+          checkId: "policy/tools-missing-sensitivity-token",
+          severity: "error",
+          path: "TOOLS.md",
+          ocPath: "oc://TOOLS.md/tools/deploy",
+        }),
+        expect.objectContaining({
+          checkId: "policy/tools-missing-owner",
+          severity: "error",
+          path: "TOOLS.md",
+          ocPath: "oc://TOOLS.md/tools/deploy",
+        }),
+      ]),
+    );
   });
 
   it("reports unknown governed tool risk metadata", async () => {
@@ -510,7 +543,7 @@ describe("registerPolicyDoctorChecks", () => {
     await fs.writeFile(configPath, "{}", "utf-8");
     await fs.writeFile(
       join(workspaceDir, "policy.jsonc"),
-      JSON.stringify({ tools: { settings: { requireRisk: true } } }),
+      JSON.stringify({ tools: { requireMetadata: ["risk"] } }),
       "utf-8",
     );
     await fs.writeFile(
@@ -537,7 +570,7 @@ describe("registerPolicyDoctorChecks", () => {
     await fs.writeFile(configPath, "{}", "utf-8");
     await fs.writeFile(
       join(workspaceDir, "policy.jsonc"),
-      JSON.stringify({ tools: { settings: { requireSensitivity: true } } }),
+      JSON.stringify({ tools: { requireMetadata: ["sensitivity"] } }),
       "utf-8",
     );
     await fs.writeFile(

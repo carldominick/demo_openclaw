@@ -33,6 +33,7 @@ export type PolicyToolEvidence = {
   readonly line: number;
   readonly risk?: string;
   readonly sensitivity?: string;
+  readonly owner?: string;
   readonly capabilities?: readonly string[];
 };
 
@@ -148,6 +149,7 @@ function scanPolicyToolHeaders(ast: MdAst): readonly PolicyToolEvidence[] {
       line: number;
       risk?: string;
       sensitivity?: string;
+      owner?: string;
       capabilities?: readonly string[];
     } = {
       id,
@@ -156,12 +158,16 @@ function scanPolicyToolHeaders(ast: MdAst): readonly PolicyToolEvidence[] {
     };
     const risk = riskFromMeta(meta);
     const sensitivity = /\bsensitivity\s*:\s*([a-z0-9_-]+)\b/i.exec(meta)?.[1]?.toLowerCase();
+    const owner = /\bowner\s*:\s*([^\s#]+)\b/i.exec(meta)?.[1];
     const capabilities = meta.match(/\b[A-Z][A-Z0-9_]{2,}\b/g) ?? [];
     if (risk !== undefined) {
       entry.risk = risk;
     }
     if (sensitivity !== undefined) {
       entry.sensitivity = sensitivity;
+    }
+    if (owner !== undefined) {
+      entry.owner = owner;
     }
     if (capabilities.length > 0) {
       entry.capabilities = capabilities;

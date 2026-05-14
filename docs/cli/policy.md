@@ -63,10 +63,7 @@ policy for channels and tool metadata looks like this:
     ],
   },
   "tools": {
-    "settings": {
-      "requireRisk": true,
-      "requireSensitivity": true,
-    },
+    "requireMetadata": ["risk", "sensitivity", "owner"],
   },
 }
 ```
@@ -181,8 +178,6 @@ Policy config lives under `plugins.entries.policy.config`:
         "enabled": true,
         "config": {
           "enabled": true,
-          "requireRisk": true,
-          "requireSensitivity": true,
           "runtimeToolPolicy": false,
           "workspaceRepairs": false,
           "expectedHash": "sha256:...",
@@ -195,19 +190,16 @@ Policy config lives under `plugins.entries.policy.config`:
 }
 ```
 
-| Setting              | Purpose                                                             |
-| -------------------- | ------------------------------------------------------------------- |
-| `enabled`            | Enable policy checks even before `policy.jsonc` exists.             |
-| `requireRisk`        | Require governed tool declarations to include risk metadata.        |
-| `requireSensitivity` | Require governed tool declarations to include sensitivity metadata. |
-| `runtimeToolPolicy`  | Apply enabled tool requirements through the trusted tool hook.      |
-| `workspaceRepairs`   | Allow `doctor --fix` to edit policy-managed workspace settings.     |
-| `expectedHash`       | Optional hash-lock for the approved policy artifact.                |
-| `expectedAttestationHash` | Optional hash-lock for the last accepted clean policy check. |
-| `path`               | Workspace-relative location of the policy artifact.                 |
+| Setting                   | Purpose                                                                  |
+| ------------------------- | ------------------------------------------------------------------------ |
+| `enabled`                 | Enable policy checks even before `policy.jsonc` exists.                  |
+| `runtimeToolPolicy`       | Apply authored tool metadata requirements through the trusted tool hook. |
+| `workspaceRepairs`        | Allow `doctor --fix` to edit policy-managed workspace settings.          |
+| `expectedHash`            | Optional hash-lock for the approved policy artifact.                     |
+| `expectedAttestationHash` | Optional hash-lock for the last accepted clean policy check.             |
+| `path`                    | Workspace-relative location of the policy artifact.                      |
 
-Tool requirement booleans can also live under `tools.settings` in
-`policy.jsonc`. Config wins when both places set the same value.
+Tool metadata requirements are authored in `policy.jsonc` with `tools.requireMetadata`, for example `["risk", "sensitivity", "owner"]`.
 
 Set `plugins.entries.policy.config.enabled` to `false` to disable policy
 checks for a workspace.
@@ -216,16 +208,16 @@ checks for a workspace.
 
 Policy currently verifies:
 
-| Check id                                 | Finding                                                        |
-| ---------------------------------------- | -------------------------------------------------------------- |
-| `policy/policy-jsonc-missing`            | Policy is enabled but `policy.jsonc` is missing.               |
-| `policy/policy-jsonc-invalid`            | Policy cannot be parsed or has malformed rules.                |
-| `policy/policy-hash-mismatch`            | Policy does not match configured `expectedHash`.               |
+| Check id                                 | Finding                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------- |
+| `policy/policy-jsonc-missing`            | Policy is enabled but `policy.jsonc` is missing.                    |
+| `policy/policy-jsonc-invalid`            | Policy cannot be parsed or has malformed rules.                     |
+| `policy/policy-hash-mismatch`            | Policy does not match configured `expectedHash`.                    |
 | `policy/attestation-hash-mismatch`       | Current policy evidence no longer matches the accepted attestation. |
-| `policy/channels-denied-provider`        | An enabled channel matches a channel deny rule.                |
-| `policy/tools-missing-risk-level`        | A governed tool declaration is missing risk metadata.          |
-| `policy/tools-missing-sensitivity-token` | A governed tool declaration is missing sensitivity metadata.   |
-| `policy/tools-unknown-sensitivity-token` | A governed tool declaration uses an unknown sensitivity value. |
+| `policy/channels-denied-provider`        | An enabled channel matches a channel deny rule.                     |
+| `policy/tools-missing-risk-level`        | A governed tool declaration is missing risk metadata.               |
+| `policy/tools-missing-sensitivity-token` | A governed tool declaration is missing sensitivity metadata.        |
+| `policy/tools-unknown-sensitivity-token` | A governed tool declaration uses an unknown sensitivity value.      |
 
 Example JSON finding:
 
@@ -255,7 +247,7 @@ Example tool finding:
   "line": 12,
   "ocPath": "oc://TOOLS.md/tools/deploy",
   "target": "oc://TOOLS.md/tools/deploy",
-  "requirement": "oc://policy.jsonc/tools/settings/requireRisk"
+  "requirement": "oc://policy.jsonc/tools/requireMetadata"
 }
 ```
 
