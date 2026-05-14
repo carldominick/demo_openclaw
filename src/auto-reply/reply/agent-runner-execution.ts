@@ -1555,14 +1555,19 @@ export async function runAgentTurnWithFallback(params: {
                 }
                 await params.opts.onPartialReply({ text: textForTyping });
               });
+              // For cli-interactive, thinking events take over the reasoning lane; the
+              // assistant-text bridge acts as a fallback only when no thinking arrives.
+              let cliThinkingArrived = false;
               const reasoningBridge = shouldBridgeCliAssistantTextToReasoning(cliExecutionProvider)
                 ? createAssistantTextBridge(async (text) => {
+                    if (cliThinkingArrived) return;
                     await params.opts?.onReasoningStream?.({ text });
                   })
                 : noopBridge;
               // Bridge "thinking" stream events (from the cli-interactive MITM proxy) to
               // onReasoningStream so captured thinking_delta content reaches the reasoning lane.
               const cliThinkingBridge = (() => {
+                let delivery = Promise.resolve<void>(undefined);
                 const rawUnsubscribe = onAgentEvent((evt) => {
                   if (evt.runId !== runId || evt.stream !== "thinking") {
                     return;
@@ -1574,9 +1579,17 @@ export async function runAgentTurnWithFallback(params: {
                   if (!text) {
                     return;
                   }
-                  void params.opts?.onReasoningStream?.({ text });
+                  cliThinkingArrived = true;
+                  delivery = delivery
+                    .then(() => params.opts?.onReasoningStream?.({ text }) ?? Promise.resolve())
+                    .catch(() => {});
                 });
-                return { unsubscribe: rawUnsubscribe };
+                return {
+                  unsubscribe: rawUnsubscribe,
+                  async drain(): Promise<void> {
+                    await delivery;
+                  },
+                };
               })();
               try {
                 const result = await runCliAgent({
@@ -1630,6 +1643,7 @@ export async function runAgentTurnWithFallback(params: {
                 cliThinkingBridge.unsubscribe();
                 await assistantBridge.drain();
                 await reasoningBridge.drain();
+                await cliThinkingBridge.drain();
 
                 // CLI backends don't emit streaming assistant events, so we need to
                 // emit one with the final text so server-chat can populate its buffer
@@ -1661,6 +1675,7 @@ export async function runAgentTurnWithFallback(params: {
                 cliThinkingBridge.unsubscribe();
                 await assistantBridge.drain();
                 await reasoningBridge.drain();
+                await cliThinkingBridge.drain();
                 if (rollbackFallbackCandidateSelection) {
                   try {
                     await rollbackFallbackCandidateSelection();
@@ -1687,6 +1702,7 @@ export async function runAgentTurnWithFallback(params: {
                 assistantBridge.unsubscribe();
                 reasoningBridge.unsubscribe();
                 cliThinkingBridge.unsubscribe();
+                await cliThinkingBridge.drain();
                 // Defensive backstop: never let a CLI run complete without a terminal
                 // lifecycle event, otherwise downstream consumers can hang.
                 if (!lifecycleTerminalEmitted) {
