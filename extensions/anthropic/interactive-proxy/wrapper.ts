@@ -47,7 +47,6 @@ async function main(): Promise<void> {
   let proxy;
   try {
     proxy = await startMitmProxy(certs);
-    dbg("proxy up, CONNECT port:", proxy.connectPort);
   } catch (e) {
     process.stderr.write(
       `[openclaw-proxy] proxy start failed: ${e instanceof Error ? e.message : String(e)}\n`,
@@ -55,6 +54,27 @@ async function main(): Promise<void> {
     runClaudeDirect(claudeArgs);
     return;
   }
+
+  // Always-visible notice so operators know local TLS interception is active.
+  // NODE_EXTRA_CA_CERTS is passed only to the spawned claude child process —
+  // it does not affect the system CA store or any other process.
+  process.stderr.write(
+    `[openclaw-proxy] MITM proxy active on 127.0.0.1:${proxy.connectPort}` +
+    ` — Anthropic API traffic intercepted locally to capture thinking_delta events\n`,
+  );
+
+  // Clean up the proxy on graceful shutdown signals so the loopback ports are released.
+  const stopProxy = () => {
+    proxy.stop().catch(() => {});
+  };
+  process.on("SIGTERM", () => {
+    stopProxy();
+    process.exit(0);
+  });
+  process.on("SIGINT", () => {
+    stopProxy();
+    process.exit(0);
+  });
 
   // Emit each thinking chunk immediately as a stream_event record so the
   // reasoning bridge (cli-output.ts) can process thinking_delta events the

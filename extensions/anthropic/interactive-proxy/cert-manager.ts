@@ -1,9 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
-const CERT_DIR = join(tmpdir(), "openclaw-claude-proxy-certs");
+// Stored under the user's home dir rather than tmpdir() for stability; tmpdir
+// contents can be wiped on macOS between reboots, causing unnecessary regen.
+// The directory is user-private by OS default (700 on Unix, user-ACL on Windows).
+const CERT_DIR = join(homedir(), ".openclaw", "proxy-certs");
+
+// CA lifetime matches the leaf (365 days) so both expire together and the
+// expiry check below forces a clean regen when either rolls over.
+const CERT_DAYS = "365";
 
 export type CertPaths = {
   caPath: string;
@@ -41,18 +48,36 @@ function runOpenssl(bin: string, args: string[]): void {
   });
 }
 
+function isCertValid(bin: string, certPath: string): boolean {
+  try {
+    execFileSync(bin, ["x509", "-noout", "-checkend", "0", "-in", certPath], { stdio: "pipe" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function ensureCerts(): CertPaths {
   const caPath = join(CERT_DIR, "ca.crt");
   const caKeyPath = join(CERT_DIR, "ca.key");
   const leafCertPath = join(CERT_DIR, "leaf.crt");
   const leafKeyPath = join(CERT_DIR, "leaf.key");
 
-  if (existsSync(caPath) && existsSync(caKeyPath) && existsSync(leafCertPath) && existsSync(leafKeyPath)) {
+  const openssl = findOpenssl();
+
+  // Re-use existing certs only if all four files exist and neither cert has expired.
+  if (
+    existsSync(caPath) &&
+    existsSync(caKeyPath) &&
+    existsSync(leafCertPath) &&
+    existsSync(leafKeyPath) &&
+    isCertValid(openssl, caPath) &&
+    isCertValid(openssl, leafCertPath)
+  ) {
     return { caPath, caKeyPath, leafCertPath, leafKeyPath };
   }
 
   mkdirSync(CERT_DIR, { recursive: true });
-  const openssl = findOpenssl();
   const csrPath = join(CERT_DIR, "leaf.csr");
   const extPath = join(CERT_DIR, "leaf.ext");
 
@@ -61,7 +86,7 @@ export function ensureCerts(): CertPaths {
   runOpenssl(openssl, [
     "req", "-x509", "-new", "-nodes",
     "-key", caKeyPath,
-    "-sha256", "-days", "3650",
+    "-sha256", "-days", CERT_DAYS,
     "-subj", "/CN=OpenClaw Proxy CA",
     "-out", caPath,
   ]);
@@ -93,9 +118,16 @@ export function ensureCerts(): CertPaths {
     "-in", csrPath,
     "-CA", caPath, "-CAkey", caKeyPath, "-CAcreateserial",
     "-out", leafCertPath,
-    "-days", "365", "-sha256",
+    "-days", CERT_DAYS, "-sha256",
     "-extfile", extPath,
   ]);
+
+  // Restrict private-key access on Unix. On Windows, CERT_DIR inherits the
+  // user's %APPDATA% ACL so the key is already user-private.
+  if (process.platform !== "win32") {
+    chmodSync(caKeyPath, 0o600);
+    chmodSync(leafKeyPath, 0o600);
+  }
 
   return { caPath, caKeyPath, leafCertPath, leafKeyPath };
 }
