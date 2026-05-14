@@ -254,7 +254,7 @@ describe("searchKeyword FTS MATCH fallback", () => {
         snippetMaxChars: 200,
         sourceFilter: { sql: "", params: [] },
         buildFtsQuery: brokenBuildFtsQuery,
-        bm25RankToScore: bm25RankToScore,
+        bm25RankToScore,
       });
 
       // LIKE fallback should find "Agent" in the first row
@@ -377,7 +377,7 @@ describe("searchKeyword FTS MATCH fallback", () => {
         snippetMaxChars: 200,
         sourceFilter: { sql: "", params: [] },
         buildFtsQuery: brokenBuildFtsQuery,
-        bm25RankToScore: bm25RankToScore,
+        bm25RankToScore,
       });
 
       // Per-token fallback: both "Agent" AND "cron" must match
@@ -407,7 +407,7 @@ describe("searchKeyword FTS MATCH fallback", () => {
         snippetMaxChars: 200,
         sourceFilter: { sql: "", params: [] },
         buildFtsQuery: () => "BROKEN <<<",
-        bm25RankToScore: bm25RankToScore,
+        bm25RankToScore,
       });
 
       expect(warnSpy).toHaveBeenCalledTimes(1);
