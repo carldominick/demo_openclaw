@@ -114,8 +114,9 @@ export async function closeClaudeLiveSessionForContext(
 }
 
 export function shouldUseClaudeLiveSession(context: PreparedCliRunContext): boolean {
+  const id = context.backendResolved.id;
   return (
-    context.backendResolved.id === "claude-cli" &&
+    (id === "claude-cli" || id === "claude-cli-interactive") &&
     context.preparedBackend.backend.liveSession === "claude-stdio" &&
     context.preparedBackend.backend.output === "jsonl" &&
     context.preparedBackend.backend.input === "stdin"
