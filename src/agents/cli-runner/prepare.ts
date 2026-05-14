@@ -29,7 +29,12 @@ import {
 import { CLI_AUTH_EPOCH_VERSION, resolveCliAuthEpoch } from "../cli-auth-epoch.js";
 import { resolveCliBackendConfig } from "../cli-backends.js";
 import { hashCliSessionText, resolveCliSessionReuse } from "../cli-session.js";
-import { claudeCliSessionTranscriptHasContent } from "../command/attempt-execution.helpers.js";
+import {
+  buildClaudeCliFallbackContextPrelude,
+  claudeCliSessionTranscriptHasContent,
+  claudeCliSessionTranscriptHasOrphanedToolUse,
+  resolveFallbackRetryPrompt,
+} from "../command/attempt-execution.helpers.js";
 import { resolveHeartbeatPromptForSystemPrompt } from "../heartbeat-system-prompt.js";
 import {
   resolveBootstrapMaxChars,
@@ -68,6 +73,10 @@ const prepareDeps = {
   // Surfaced as a dep so tests can stub the on-disk Claude CLI transcript probe
   // without touching ~/.claude/projects.
   claudeCliSessionTranscriptHasContent,
+  claudeCliSessionTranscriptHasOrphanedToolUse,
+  // Surfaced so tests can stub the claude-cli transcript reader without
+  // having to seed a real `~/.claude/projects/<encoded-cwd>/<sid>.jsonl`.
+  buildClaudeCliFallbackContextPrelude,
 };
 
 export function setCliRunnerPrepareTestDeps(overrides: Partial<typeof prepareDeps>): void {
@@ -284,21 +293,39 @@ export async function prepareCliRunContext(
     !(await prepareDeps.claudeCliSessionTranscriptHasContent({
       sessionId: candidateClaudeCliSessionId,
     }));
+  // Second gate: even if the transcript has assistant content, if the most
+  // recent assistant message ends with a `tool_use` that was never answered
+  // by a `tool_result`, claude-cli cannot resume — it will sit waiting for
+  // the missing tool_result, hit its no-output watchdog, and abort. The
+  // user-visible symptom is the agent silently not replying. Probe for
+  // the orphan and invalidate so this turn starts a fresh session instead
+  // of resuming into a dead conversation. We only run this probe for
+  // claude-cli and only when the transcript-content gate passed (so we
+  // skip wasted I/O on already-invalidated sessions).
+  const claudeCliTranscriptOrphanedToolUse =
+    candidateClaudeCliSessionId !== undefined &&
+    isClaudeCliProvider(params.provider) &&
+    !claudeCliTranscriptMissing &&
+    (await prepareDeps.claudeCliSessionTranscriptHasOrphanedToolUse({
+      sessionId: candidateClaudeCliSessionId,
+    }));
   const reusableCliSession: CliReusableSession = claudeCliTranscriptMissing
     ? { invalidatedReason: "missing-transcript" }
-    : params.cliSessionBinding
-      ? resolveCliSessionReuse({
-          binding: params.cliSessionBinding,
-          authProfileId: effectiveAuthProfileId,
-          authEpoch,
-          authEpochVersion: CLI_AUTH_EPOCH_VERSION,
-          extraSystemPromptHash,
-          mcpConfigHash: preparedBackendFinal.mcpConfigHash,
-          mcpResumeHash: preparedBackendFinal.mcpResumeHash,
-        })
-      : params.cliSessionId
-        ? { sessionId: params.cliSessionId }
-        : {};
+    : claudeCliTranscriptOrphanedToolUse
+      ? { invalidatedReason: "orphaned-tool-use" }
+      : params.cliSessionBinding
+        ? resolveCliSessionReuse({
+            binding: params.cliSessionBinding,
+            authProfileId: effectiveAuthProfileId,
+            authEpoch,
+            authEpochVersion: CLI_AUTH_EPOCH_VERSION,
+            extraSystemPromptHash,
+            mcpConfigHash: preparedBackendFinal.mcpConfigHash,
+            mcpResumeHash: preparedBackendFinal.mcpResumeHash,
+          })
+        : params.cliSessionId
+          ? { sessionId: params.cliSessionId }
+          : {};
   if (reusableCliSession.invalidatedReason) {
     cliBackendLog.info(
       `cli session reset: provider=${params.provider} reason=${reusableCliSession.invalidatedReason}`,
@@ -413,6 +440,43 @@ export async function prepareCliRunContext(
     prompt: preparedPrompt,
   });
   preparedPrompt = annotateInterSessionPromptText(preparedPrompt, params.inputProvenance);
+
+  // When we just invalidated a claude-cli session for ANY reason, the OC-side
+  // session-history reseed only fires on a pre-existing compaction summary —
+  // which agents that haven't been long enough to compact don't have. The
+  // user-visible result was amnesia: the recovered session has no memory of
+  // the invalidated one. Read the dead claude-cli transcript directly (it's
+  // still on disk and has the full conversation) and prepend a
+  // `priorContextPrelude` so the fresh session inherits the conversation
+  // context. This reuses the same builder the failover-to-different-provider
+  // path uses (`buildClaudeCliFallbackContextPrelude`), since the shape of
+  // the problem is identical: "fresh CLI session, please continue this
+  // prior conversation."
+  //
+  // We fire for EVERY invalidation reason — missing-transcript,
+  // orphaned-tool-use, system-prompt, mcp, auth-profile, auth-epoch — because
+  // every one of them produces a fresh CLI session with no prior context.
+  // (`session-expired` retains the sessionId, so it doesn't apply here; it's
+  // already covered by the existing `rawTranscriptReseedReason` path below.)
+  const recoverFromClaudeCliInvalidation =
+    !reusableCliSession.sessionId &&
+    reusableCliSession.invalidatedReason !== undefined &&
+    isClaudeCliProvider(params.provider) &&
+    candidateClaudeCliSessionId !== undefined;
+  if (recoverFromClaudeCliInvalidation) {
+    const recoveryPrelude = prepareDeps.buildClaudeCliFallbackContextPrelude({
+      cliSessionId: candidateClaudeCliSessionId,
+    });
+    if (recoveryPrelude) {
+      preparedPrompt = resolveFallbackRetryPrompt({
+        body: preparedPrompt,
+        isFallbackRetry: true,
+        sessionHasHistory: true,
+        priorContextPrelude: recoveryPrelude,
+      });
+    }
+  }
+
   const allowRawTranscriptReseed =
     backendResolved.config.reseedFromRawTranscriptWhenUncompacted === true;
   const rawTranscriptReseedReason = reusableCliSession.sessionId
