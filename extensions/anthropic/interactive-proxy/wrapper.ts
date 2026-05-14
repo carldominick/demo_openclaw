@@ -3,16 +3,26 @@
  * OpenClaw interactive proxy wrapper.
  *
  * Spawned by OpenClaw as the CLI command for the claude-cli-interactive backend.
- * Starts the MITM proxy, runs claude with -p, and interleaves synthetic
- * stream_event thinking_delta records so the reasoning lane receives the
- * plaintext thinking content that claude.exe would otherwise encrypt.
+ * Starts the MITM proxy, then runs claude in interactive (subscription) mode
+ * with HTTPS_PROXY + NODE_EXTRA_CA_CERTS so that all SSE events flow through
+ * the proxy. Thinking and text deltas are emitted as stream_event JSONL records;
+ * a result record is emitted on each end_turn stop.
  *
  * Usage (OpenClaw passes all claude args after the script path):
- *   bun /path/to/wrapper.js [claude -p args...]
+ *   bun /path/to/wrapper.js [claude args...]
  */
 import { spawn } from "node:child_process";
 import { ensureCerts } from "./cert-manager.js";
 import { startMitmProxy } from "./mitm-server.js";
+
+function extractSessionId(args: string[]): string {
+  for (let i = 0; i < args.length - 1; i++) {
+    if (args[i] === "--session-id" || args[i] === "--resume") {
+      return args[i + 1] ?? "";
+    }
+  }
+  return "";
+}
 
 const DEBUG = process.env["OPENCLAW_INTERACTIVE_PROXY_DEBUG"] === "1";
 
@@ -23,11 +33,6 @@ function dbg(...args: unknown[]): void {
 async function main(): Promise<void> {
   // Args passed by OpenClaw (everything after the wrapper path in argv)
   const claudeArgs = process.argv.slice(2);
-
-  // Add -p if not already present (OpenClaw may or may not include it)
-  if (!claudeArgs.includes("-p")) {
-    claudeArgs.unshift("-p");
-  }
 
   dbg("starting, claude args:", claudeArgs.join(" "));
 
@@ -76,25 +81,50 @@ async function main(): Promise<void> {
     process.exit(0);
   });
 
-  // Emit each thinking chunk immediately as a stream_event record so the
-  // reasoning bridge (cli-output.ts) can process thinking_delta events the
-  // same way it handles them from native claude stream-json output.
-  // Index 0 matches the Anthropic API's thinking block placement.
+  const sessionId = extractSessionId(claudeArgs);
+
+  // Index 0 = thinking block, index 1 = text block — matches Anthropic API layout.
   proxy.onThinking((evt) => {
     if (!evt.thinkingChunk) return;
-    const event = {
+    const record = {
       type: "stream_event",
       event: {
         type: "content_block_delta",
         index: 0,
-        delta: {
-          type: "thinking_delta",
-          thinking: evt.thinkingChunk,
-        },
+        delta: { type: "thinking_delta", thinking: evt.thinkingChunk },
       },
     };
-    process.stdout.write(JSON.stringify(event) + "\n");
+    process.stdout.write(JSON.stringify(record) + "\n");
     dbg("emitted thinking_delta, len:", evt.thinkingChunk.length);
+  });
+
+  let assistantText = "";
+
+  proxy.onText((evt) => {
+    assistantText += evt.textChunk;
+    const record = {
+      type: "stream_event",
+      event: {
+        type: "content_block_delta",
+        index: 1,
+        delta: { type: "text_delta", text: evt.textChunk },
+      },
+    };
+    process.stdout.write(JSON.stringify(record) + "\n");
+    dbg("emitted text_delta, len:", evt.textChunk.length);
+  });
+
+  proxy.onMessageStop(() => {
+    const result: Record<string, unknown> = {
+      type: "result",
+      subtype: "success",
+      result: assistantText,
+    };
+    if (sessionId) result["session_id"] = sessionId;
+    process.stdout.write(JSON.stringify(result) + "\n");
+    dbg("emitted result, text len:", assistantText.length);
+    // Reset for the next turn within this session.
+    assistantText = "";
   });
 
   // Spawn claude
@@ -106,20 +136,11 @@ async function main(): Promise<void> {
     NODE_EXTRA_CA_CERTS: certs.caPath,
   };
 
+  // Run claude in interactive (subscription) mode — stdout is TUI output, ignored here;
+  // all assistant content arrives via the MITM proxy's SSE tap above.
   const claude = spawn("claude", claudeArgs, {
     env: claudeEnv,
-    stdio: ["inherit", "pipe", "inherit"],
-  });
-
-  let lineBuf = "";
-
-  claude.stdout?.on("data", (chunk: Buffer) => {
-    lineBuf += chunk.toString("utf8");
-    const lines = lineBuf.split("\n");
-    lineBuf = lines.pop() ?? "";
-    for (const line of lines) {
-      process.stdout.write(line + "\n");
-    }
+    stdio: ["inherit", "ignore", "inherit"],
   });
 
   claude.on("error", (err) => {
@@ -129,9 +150,6 @@ async function main(): Promise<void> {
   });
 
   claude.on("exit", (code, signal) => {
-    // Flush any remaining line buffer
-    if (lineBuf.trim()) process.stdout.write(lineBuf + "\n");
-
     proxy.stop().catch(() => {});
     dbg("claude exited, code:", code, "signal:", signal);
     process.exit(code ?? (signal ? 1 : 0));

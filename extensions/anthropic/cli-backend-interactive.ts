@@ -43,15 +43,13 @@ export function buildAnthropicInteractiveCliBackend(): CliBackendPlugin {
     bundleMcpMode: "claude-config-file",
     nativeToolMode: "always-on",
     config: {
-      // Wrapper is spawned by Bun; it starts the MITM proxy, then re-invokes
-      // claude with -p and injects HTTPS_PROXY + NODE_EXTRA_CA_CERTS so the
-      // SSE thinking_delta stream flows through the proxy for real-time capture.
+      // Wrapper is spawned by Bun; it starts the MITM proxy, then runs claude
+      // in interactive (subscription) mode with HTTPS_PROXY + NODE_EXTRA_CA_CERTS
+      // so that thinking_delta and text_delta events flow through the proxy for
+      // real-time capture. No -p flag — subscription billing path only.
       command: "bun",
       args: [
         WRAPPER_PATH,
-        "--output-format",
-        "stream-json",
-        "--include-partial-messages",
         "--verbose",
         "--setting-sources",
         "user",
@@ -60,9 +58,6 @@ export function buildAnthropicInteractiveCliBackend(): CliBackendPlugin {
       ],
       resumeArgs: [
         WRAPPER_PATH,
-        "--output-format",
-        "stream-json",
-        "--include-partial-messages",
         "--verbose",
         "--setting-sources",
         "user",

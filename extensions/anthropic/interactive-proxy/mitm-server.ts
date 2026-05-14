@@ -6,7 +6,8 @@
  *
  * Stage 2 — Bun TLS server: terminates TLS using our CA-signed leaf cert
  * (trusted by claude via NODE_EXTRA_CA_CERTS), reads plaintext SSE, fires
- * thinking delta events, then forwards the unmodified stream upstream.
+ * thinking/text/stop events to registered handlers, then forwards the
+ * unmodified stream upstream.
  *
  * Non-api.anthropic.com CONNECT tunnels (statsig, datadog etc) are passed
  * through to their real destinations unchanged.
@@ -20,9 +21,17 @@ export type ProxyThinkingEvent = {
   thinkingChunk: string;
 };
 
+export type ProxyTextEvent = {
+  messageId: string;
+  model: string;
+  textChunk: string;
+};
+
 export type MitmProxyHandle = {
   connectPort: number;
   onThinking: (handler: (evt: ProxyThinkingEvent) => void) => void;
+  onText: (handler: (evt: ProxyTextEvent) => void) => void;
+  onMessageStop: (handler: () => void) => void;
   stop: () => Promise<void>;
 };
 
@@ -31,9 +40,19 @@ const UPSTREAM_PORT = 443;
 
 export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle> {
   const thinkingHandlers: Array<(evt: ProxyThinkingEvent) => void> = [];
+  const textHandlers: Array<(evt: ProxyTextEvent) => void> = [];
+  const messageStopHandlers: Array<() => void> = [];
 
   function emitThinking(evt: ProxyThinkingEvent): void {
     for (const h of thinkingHandlers) h(evt);
+  }
+
+  function emitText(evt: ProxyTextEvent): void {
+    for (const h of textHandlers) h(evt);
+  }
+
+  function emitMessageStop(): void {
+    for (const h of messageStopHandlers) h();
   }
 
   // Stage 2 — Bun TLS server (decrypts, taps SSE, forwards upstream)
@@ -90,6 +109,7 @@ export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle>
       let textBuf = "";
       let currentMessageId = "";
       let currentModel = "";
+      let currentStopReason = "";
 
       (async () => {
         try {
@@ -111,17 +131,18 @@ export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle>
                 if (evt.type === "message_start" && evt.message) {
                   currentMessageId = evt.message.id ?? "";
                   currentModel = evt.message.model ?? "";
-                } else if (
-                  evt.type === "content_block_delta" &&
-                  evt.delta?.type === "thinking_delta" &&
-                  typeof evt.delta.thinking === "string" &&
-                  evt.delta.thinking.length > 0
-                ) {
-                  emitThinking({
-                    messageId: currentMessageId,
-                    model: currentModel,
-                    thinkingChunk: evt.delta.thinking,
-                  });
+                  currentStopReason = "";
+                } else if (evt.type === "content_block_delta") {
+                  const d = evt.delta;
+                  if (d?.type === "thinking_delta" && typeof d.thinking === "string" && d.thinking.length > 0) {
+                    emitThinking({ messageId: currentMessageId, model: currentModel, thinkingChunk: d.thinking });
+                  } else if (d?.type === "text_delta" && typeof d.text === "string" && d.text.length > 0) {
+                    emitText({ messageId: currentMessageId, model: currentModel, textChunk: d.text });
+                  }
+                } else if (evt.type === "message_delta" && typeof evt.delta?.stop_reason === "string") {
+                  currentStopReason = evt.delta.stop_reason;
+                } else if (evt.type === "message_stop" && currentStopReason === "end_turn") {
+                  emitMessageStop();
                 }
               } catch {
                 // malformed SSE line — ignore
@@ -189,6 +210,12 @@ export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle>
     connectPort,
     onThinking(handler) {
       thinkingHandlers.push(handler);
+    },
+    onText(handler) {
+      textHandlers.push(handler);
+    },
+    onMessageStop(handler) {
+      messageStopHandlers.push(handler);
     },
     async stop() {
       tlsServer.stop(true);
