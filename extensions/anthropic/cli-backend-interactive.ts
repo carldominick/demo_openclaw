@@ -6,6 +6,7 @@ import {
   CLI_RESUME_WATCHDOG_DEFAULTS,
 } from "openclaw/plugin-sdk/cli-backend";
 import {
+  CLAUDE_CLI_BACKEND_ID,
   CLAUDE_CLI_INTERACTIVE_BACKEND_ID,
   CLAUDE_CLI_MODEL_ALIASES,
   CLAUDE_CLI_SESSION_ID_FIELDS,
@@ -15,6 +16,35 @@ import {
   normalizeClaudeBackendConfig,
   resolveClaudeCliExecutionArgs,
 } from "./cli-shared.js";
+
+// Args from claude-cli's `-p` (headless) dialect that don't apply when claude
+// runs interactively. Stripped from inherited user overrides so users can keep
+// a single `agents.defaults.cliBackends.claude-cli` block and still get sane
+// behaviour on the interactive variant.
+const P_MODE_FLAGS_NO_VALUE = new Set(["-p", "--include-partial-messages"]);
+const P_MODE_FLAGS_WITH_VALUE = new Set(["--output-format"]);
+
+function stripPModeArgs(args: readonly string[]): string[] {
+  const result: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? "";
+    if (P_MODE_FLAGS_NO_VALUE.has(arg)) continue;
+    if (P_MODE_FLAGS_WITH_VALUE.has(arg)) {
+      i += 1; // skip the value too
+      continue;
+    }
+    let skipped = false;
+    for (const flag of P_MODE_FLAGS_WITH_VALUE) {
+      if (arg.startsWith(`${flag}=`)) {
+        skipped = true;
+        break;
+      }
+    }
+    if (skipped) continue;
+    result.push(arg);
+  }
+  return result;
+}
 
 // Resolve wrapper path relative to this module at runtime so it works whether
 // the plugin is loaded from source (wrapper.ts) or compiled dist (wrapper.js).
@@ -92,5 +122,9 @@ export function buildAnthropicInteractiveCliBackend(): CliBackendPlugin {
     },
     normalizeConfig: normalizeClaudeBackendConfig,
     resolveExecutionArgs: resolveClaudeCliExecutionArgs,
+    inheritUserConfigFrom: {
+      backendId: CLAUDE_CLI_BACKEND_ID,
+      filterArgs: stripPModeArgs,
+    },
   };
 }
