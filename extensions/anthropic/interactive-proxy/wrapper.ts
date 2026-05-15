@@ -100,6 +100,10 @@ async function main(): Promise<void> {
 
   let assistantText = "";
 
+  proxy.onMessageStart(() => {
+    assistantText = "";
+  });
+
   proxy.onText((evt) => {
     assistantText += evt.textChunk;
     const record = {

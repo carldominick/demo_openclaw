@@ -31,6 +31,7 @@ export type MitmProxyHandle = {
   connectPort: number;
   onThinking: (handler: (evt: ProxyThinkingEvent) => void) => void;
   onText: (handler: (evt: ProxyTextEvent) => void) => void;
+  onMessageStart: (handler: () => void) => void;
   onMessageStop: (handler: () => void) => void;
   stop: () => Promise<void>;
 };
@@ -41,6 +42,7 @@ const UPSTREAM_PORT = 443;
 export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle> {
   const thinkingHandlers: Array<(evt: ProxyThinkingEvent) => void> = [];
   const textHandlers: Array<(evt: ProxyTextEvent) => void> = [];
+  const messageStartHandlers: Array<() => void> = [];
   const messageStopHandlers: Array<() => void> = [];
 
   function emitThinking(evt: ProxyThinkingEvent): void {
@@ -49,6 +51,10 @@ export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle>
 
   function emitText(evt: ProxyTextEvent): void {
     for (const h of textHandlers) h(evt);
+  }
+
+  function emitMessageStart(): void {
+    for (const h of messageStartHandlers) h();
   }
 
   function emitMessageStop(): void {
@@ -89,6 +95,7 @@ export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle>
 
       const contentType = upstream.headers.get("content-type") ?? "";
       const isSSE = contentType.includes("text/event-stream");
+      const isMessagesEndpoint = url.pathname === "/v1/messages" || url.pathname.startsWith("/v1/messages?");
       const status = upstream.status;
 
       const respHeaders = new Headers(upstream.headers);
@@ -96,11 +103,11 @@ export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle>
         respHeaders.delete(hop);
       }
 
-      if (!isSSE || !upstream.body) {
+      if (!isSSE || !upstream.body || !isMessagesEndpoint) {
         return new Response(upstream.body, { status, headers: respHeaders });
       }
 
-      // SSE stream: tap events and pass through unchanged
+      // SSE stream from /v1/messages: tap events and pass through unchanged
       const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
       const writer = writable.getWriter();
       const reader = upstream.body.getReader();
@@ -132,6 +139,7 @@ export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle>
                   currentMessageId = evt.message.id ?? "";
                   currentModel = evt.message.model ?? "";
                   currentStopReason = "";
+                  emitMessageStart();
                 } else if (evt.type === "content_block_delta") {
                   const d = evt.delta;
                   if (d?.type === "thinking_delta" && typeof d.thinking === "string" && d.thinking.length > 0) {
@@ -150,6 +158,7 @@ export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle>
             }
           }
         } finally {
+          await reader.cancel().catch(() => {});
           await writer.close().catch(() => {});
         }
       })();
@@ -176,11 +185,12 @@ export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle>
 
       const firstLine = str.split("\r\n")[0] ?? "";
       const target = firstLine.split(" ")[1] ?? "";
-      const [host] = target.split(":");
+      const [host, portStr] = target.split(":");
+      const targetPort = parseInt(portStr, 10) || 443;
 
       const isApiHost = host === UPSTREAM_HOST;
       const destHost = isApiHost ? "127.0.0.1" : host;
-      const destPort = isApiHost ? tlsPort : UPSTREAM_PORT;
+      const destPort = isApiHost ? tlsPort : targetPort;
 
       const upstreamSocket = net.connect(destPort, destHost, () => {
         client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
@@ -213,6 +223,9 @@ export async function startMitmProxy(certs: CertPaths): Promise<MitmProxyHandle>
     },
     onText(handler) {
       textHandlers.push(handler);
+    },
+    onMessageStart(handler) {
+      messageStartHandlers.push(handler);
     },
     onMessageStop(handler) {
       messageStopHandlers.push(handler);

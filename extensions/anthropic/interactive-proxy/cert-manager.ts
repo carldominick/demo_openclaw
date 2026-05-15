@@ -91,7 +91,11 @@ function withCertLock<T>(fn: () => T): T {
       if (Date.now() > deadline) {
         // Stale lock from a process that died — break it and re-acquire.
         try { unlinkSync(lockPath); } catch {}
-        fd = openSync(lockPath, "wx");
+        try {
+          fd = openSync(lockPath, "wx");
+        } catch {
+          throw new Error("Failed to acquire cert generation lock after breaking stale lock");
+        }
         break;
       }
       // Brief busy-wait: Atomics.wait works in the main thread on both Node and Bun.
@@ -165,8 +169,6 @@ export function ensureCerts(): CertPaths {
       "",
       "[alt_names]",
       "DNS.1=api.anthropic.com",
-      "DNS.2=statsig.anthropic.com",
-      "DNS.3=console.anthropic.com",
     ].join("\n"));
 
     runOpenssl(openssl, [
