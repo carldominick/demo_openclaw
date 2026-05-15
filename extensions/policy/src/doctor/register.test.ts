@@ -84,6 +84,12 @@ describe("registerPolicyDoctorChecks", () => {
       "policy/models-denied-provider",
       "policy/models-unapproved-provider",
       "policy/network-private-access-enabled",
+      "policy/secrets-inline-value",
+      "policy/secrets-unmanaged-provider",
+      "policy/secrets-denied-provider-source",
+      "policy/secrets-insecure-provider",
+      "policy/auth-profile-invalid-metadata",
+      "policy/auth-profile-unapproved-mode",
       "policy/tools-missing-risk-level",
       "policy/tools-unknown-risk-level",
       "policy/tools-missing-sensitivity-token",
@@ -1055,6 +1061,115 @@ describe("registerPolicyDoctorChecks", () => {
         severity: "error",
         ocPath: "oc://openclaw.config/tools/web/fetch/ssrfPolicy/allowIpv6UniqueLocalRange",
         requirement: "oc://policy.jsonc/network/privateNetwork/allow",
+      }),
+    ]);
+  });
+
+  it("reports secret provenance findings without leaking secret values", async () => {
+    const configPath = join(workspaceDir, "openclaw.jsonc");
+    const cfg = {
+      ...cfgWithPolicy(),
+      secrets: {
+        providers: {
+          vault: { source: "file", path: ".secrets.json", allowInsecurePath: true },
+          command: { source: "exec", command: "vault", args: ["read", "openai/api-key"] },
+        },
+      },
+      models: {
+        providers: {
+          openai: { apiKey: "plain-secret-value" },
+          anthropic: { apiKey: { source: "env", provider: "missing", id: "ANTHROPIC_API_KEY" } },
+        },
+      },
+    } as unknown as OpenClawConfig;
+    await fs.writeFile(configPath, "{}", "utf-8");
+    await fs.writeFile(
+      join(workspaceDir, "policy.jsonc"),
+      JSON.stringify({
+        secrets: {
+          disallowInline: true,
+          requireManagedProviders: true,
+          denySources: ["exec"],
+          allowInsecureProviders: false,
+        },
+      }),
+      "utf-8",
+    );
+
+    registerPolicyDoctorChecks();
+    const result = await runDoctorLintChecks(ctx(configPath, cfg));
+    const evidence = collectPolicyEvidence(cfg as unknown as Record<string, unknown>);
+
+    expect(JSON.stringify(evidence)).not.toContain("plain-secret-value");
+    expect(JSON.stringify(result.findings)).not.toContain("plain-secret-value");
+    expect(result.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          checkId: "policy/secrets-inline-value",
+          severity: "error",
+          ocPath: "oc://openclaw.config/models/providers/openai/apiKey",
+          requirement: "oc://policy.jsonc/secrets/disallowInline",
+        }),
+        expect.objectContaining({
+          checkId: "policy/secrets-unmanaged-provider",
+          severity: "error",
+          ocPath: "oc://openclaw.config/models/providers/anthropic/apiKey",
+          requirement: "oc://policy.jsonc/secrets/requireManagedProviders",
+        }),
+        expect.objectContaining({
+          checkId: "policy/secrets-denied-provider-source",
+          severity: "error",
+          ocPath: "oc://openclaw.config/secrets/providers/command",
+          requirement: "oc://policy.jsonc/secrets/denySources",
+        }),
+        expect.objectContaining({
+          checkId: "policy/secrets-insecure-provider",
+          severity: "error",
+          ocPath: "oc://openclaw.config/secrets/providers/vault",
+          requirement: "oc://policy.jsonc/secrets/allowInsecureProviders",
+        }),
+      ]),
+    );
+    expect(result.findings).toHaveLength(4);
+  });
+
+  it("reports auth profiles missing required metadata or using unapproved modes", async () => {
+    const configPath = join(workspaceDir, "openclaw.jsonc");
+    const cfg = {
+      ...cfgWithPolicy(),
+      auth: {
+        profiles: {
+          missingMode: { provider: "github" },
+          oauth: { provider: "github", mode: "oauth" },
+        },
+      },
+    } as unknown as OpenClawConfig;
+    await fs.writeFile(configPath, "{}", "utf-8");
+    await fs.writeFile(
+      join(workspaceDir, "policy.jsonc"),
+      JSON.stringify({
+        auth: {
+          profiles: { requireMetadata: ["provider", "mode"], allowModes: ["api_key", "token"] },
+        },
+      }),
+      "utf-8",
+    );
+
+    registerPolicyDoctorChecks();
+    const result = await runDoctorLintChecks(ctx(configPath, cfg));
+
+    expect(result.findings).toEqual([
+      expect.objectContaining({
+        checkId: "policy/auth-profile-invalid-metadata",
+        severity: "error",
+        ocPath: "oc://openclaw.config/auth/profiles/missingMode",
+        requirement: "oc://policy.jsonc/auth/profiles/requireMetadata",
+      }),
+      expect.objectContaining({
+        checkId: "policy/auth-profile-unapproved-mode",
+        severity: "error",
+        ocPath: "oc://openclaw.config/auth/profiles/oauth",
+        requirement: "oc://policy.jsonc/auth/profiles/allowModes",
       }),
     ]);
   });

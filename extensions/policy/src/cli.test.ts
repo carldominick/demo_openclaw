@@ -58,6 +58,8 @@ describe("policy commands", () => {
       modelProviders: [],
       modelRefs: [],
       network: [],
+      secrets: [],
+      authProfiles: [],
       tools: [],
     };
     const workspaceHash = policyWorkspaceHash(evidence);
