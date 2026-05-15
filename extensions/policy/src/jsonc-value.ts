@@ -17,4 +17,5 @@ export function jsoncValueToUnknown(value: JsoncValue): unknown {
     case "null":
       return null;
   }
+  throw new Error("Unsupported JSONC value kind.");
 }

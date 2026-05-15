@@ -67,6 +67,7 @@ export function parseOcDocument(
     case "yaml":
       return { ...parseYaml(raw), kind };
   }
+  throw new OcDocumentKindError(options.fileName);
 }
 
 export function emitOcDocument(ast: OcAst, options: EmitOcDocumentOptions = {}): string {
@@ -80,4 +81,5 @@ export function emitOcDocument(ast: OcAst, options: EmitOcDocumentOptions = {}):
     case "yaml":
       return emitYaml(ast, options);
   }
+  throw new Error("Unsupported oc-path document kind.");
 }

@@ -103,7 +103,11 @@ export async function policyWatchCommand(
     if (options.once === true) {
       return status === "stale" ? 1 : report.exitCode;
     }
-    await (runtime.sleep ?? sleep)(intervalMs);
+    if (runtime.sleep !== undefined) {
+      await runtime.sleep(intervalMs);
+    } else {
+      await sleep(intervalMs);
+    }
   } while (true);
 }
 
@@ -188,11 +192,13 @@ function writePolicyCheckReport(
   } else {
     runtime.writeStdout(`policy check: ${report.findings.length} finding(s)\n`);
     for (const finding of report.findings) {
+      const severity = typeof finding.severity === "string" ? finding.severity : "unknown";
+      const checkId = typeof finding.checkId === "string" ? finding.checkId : "unknown";
+      const message =
+        typeof finding.message === "string" ? finding.message : String(finding.message);
       const where = typeof finding.path === "string" ? ` ${finding.path}` : "";
       const line = typeof finding.line === "number" ? `:${finding.line}` : "";
-      runtime.writeStdout(
-        `  [${finding.severity}] ${finding.checkId}${where}${line} - ${finding.message}\n`,
-      );
+      runtime.writeStdout(`  [${severity}] ${checkId}${where}${line} - ${message}\n`);
     }
   }
 }
