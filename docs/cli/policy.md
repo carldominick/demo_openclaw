@@ -22,13 +22,15 @@ is a clean `doctor --lint` run; policy contributes findings to that shared lint
 surface instead of creating a separate health gate.
 
 Policy currently manages configured channels, MCP servers, model providers,
-network SSRF posture, redacted secrets/auth provenance, and governed tool
-declarations. For example, IT or a workspace operator can record that Telegram
-is not an approved channel provider, restrict MCP servers and model refs to
-approved entries, require private-network fetch/browser access to remain
-disabled, require secrets to use managed references, require auth profiles to
-carry provider/mode metadata, require governed tools to carry risk and
-sensitivity metadata, then use `doctor --lint` as the shared conformance gate.
+network SSRF posture, Gateway exposure posture, redacted secrets/auth
+provenance, and governed tool declarations. For example, IT or a workspace
+operator can record that Telegram is not an approved channel provider, restrict
+MCP servers and model refs to approved entries, require private-network
+fetch/browser access to remain disabled, require Gateway bind/auth/HTTP
+exposure to stay within reviewed bounds, require secrets to use managed
+references, require auth profiles to carry provider/mode metadata, require
+governed tools to carry risk and sensitivity metadata, then use `doctor --lint`
+as the shared conformance gate.
 
 Use policy when a workspace needs a durable statement such as "these channels
 must not be enabled" or "governed tools must declare approval metadata" and a
@@ -53,8 +55,8 @@ added.
 ## Author Policy
 
 Policy is authored, not generated from the user's current settings. A minimal
-policy for channels, MCP servers, model providers, network posture,
-secrets/auth provenance, and tool metadata looks like this:
+policy for channels, MCP servers, model providers, network posture, Gateway
+exposure, secrets/auth provenance, and tool metadata looks like this:
 
 ```jsonc
 {
@@ -84,6 +86,26 @@ secrets/auth provenance, and tool metadata looks like this:
       "allow": false,
     },
   },
+  "gateway": {
+    "exposure": {
+      "allowNonLoopbackBind": false,
+      "allowTailscaleFunnel": false,
+    },
+    "auth": {
+      "requireAuth": true,
+      "requireExplicitRateLimit": true,
+    },
+    "controlUi": {
+      "allowInsecure": false,
+    },
+    "remote": {
+      "allow": false,
+    },
+    "http": {
+      "denyEndpoints": ["chatCompletions", "responses"],
+      "requireUrlAllowlists": true,
+    },
+  },
   "secrets": {
     "disallowInline": true,
     "requireManagedProviders": true,
@@ -105,10 +127,11 @@ secrets/auth provenance, and tool metadata looks like this:
 The rules are the authority. A category block is only a namespace; checks run
 when a concrete rule is present. OpenClaw reads current `channels.*` settings
 `mcp.servers.*`, `models.providers.*`, selected agent model refs, network SSRF
-settings, secret provider/input provenance, auth profile metadata, and
-`TOOLS.md` declarations as evidence, then reports observed state that does not
-conform. Secret evidence is redacted: policy records inline-vs-SecretRef
-posture and provider/source provenance, never raw secret values.
+settings, Gateway bind/auth/Control UI/Tailscale/remote/HTTP posture, secret
+provider/input provenance, auth profile metadata, and `TOOLS.md` declarations
+as evidence, then reports observed state that does not conform. Secret evidence
+is redacted: policy records inline-vs-SecretRef posture and provider/source
+provenance, never raw secret values.
 
 ## Commands
 
@@ -181,6 +204,22 @@ Example JSON output:
         "value": false
       }
     ],
+    "gatewayExposure": [
+      {
+        "id": "gateway-bind",
+        "kind": "bind",
+        "source": "oc://openclaw.config/gateway/bind",
+        "value": "loopback",
+        "nonLoopback": false
+      },
+      {
+        "id": "gateway-auth-mode",
+        "kind": "auth",
+        "source": "oc://openclaw.config/gateway/auth/mode",
+        "value": "token",
+        "explicit": true
+      }
+    ],
     "secrets": [
       {
         "id": "vault",
@@ -217,7 +256,7 @@ Example JSON output:
       }
     ]
   },
-  "checksRun": 22,
+  "checksRun": 30,
   "checksSkipped": 0,
   "findings": []
 }
@@ -310,30 +349,38 @@ checks for a workspace.
 
 Policy currently verifies:
 
-| Check id                                  | Finding                                                                   |
-| ----------------------------------------- | ------------------------------------------------------------------------- |
-| `policy/policy-jsonc-missing`             | Policy is enabled but `policy.jsonc` is missing.                          |
-| `policy/policy-jsonc-invalid`             | Policy cannot be parsed or contains malformed rule entries.               |
-| `policy/policy-hash-mismatch`             | Policy does not match configured `expectedHash`.                          |
-| `policy/attestation-hash-mismatch`        | Current policy evidence no longer matches the accepted attestation.       |
-| `policy/channels-denied-provider`         | An enabled channel matches a channel deny rule.                           |
-| `policy/channels-denied-provider-running` | A denied channel account is still running in supplied runtime evidence.   |
-| `policy/mcp-denied-server`                | A configured MCP server is denied by policy.                              |
-| `policy/mcp-unapproved-server`            | A configured MCP server is outside the allowlist.                         |
-| `policy/models-denied-provider`           | A configured model provider or model ref uses a denied provider.          |
-| `policy/models-unapproved-provider`       | A configured model provider or model ref is outside the allowlist.        |
-| `policy/network-private-access-enabled`   | A private-network SSRF escape hatch is enabled when policy denies it.     |
-| `policy/secrets-inline-value`             | A secret input uses an inline value when policy requires a SecretRef.     |
-| `policy/secrets-unmanaged-provider`       | A SecretRef references a provider not declared under `secrets.providers`. |
-| `policy/secrets-denied-provider-source`   | A secret provider or reference uses a source denied by policy.            |
-| `policy/secrets-insecure-provider`        | A secret provider opts into insecure posture when policy denies it.       |
-| `policy/auth-profile-invalid-metadata`    | An auth profile is missing valid provider or mode metadata.               |
-| `policy/auth-profile-unapproved-mode`     | An auth profile mode is outside the policy allowlist.                     |
-| `policy/tools-missing-risk-level`         | A governed tool declaration is missing risk metadata.                     |
-| `policy/tools-unknown-risk-level`         | A governed tool declaration uses an unknown risk value.                   |
-| `policy/tools-missing-sensitivity-token`  | A governed tool declaration is missing sensitivity metadata.              |
-| `policy/tools-missing-owner`              | A governed tool declaration is missing owner metadata.                    |
-| `policy/tools-unknown-sensitivity-token`  | A governed tool declaration uses an unknown sensitivity value.            |
+| Check id                                     | Finding                                                                   |
+| -------------------------------------------- | ------------------------------------------------------------------------- |
+| `policy/policy-jsonc-missing`                | Policy is enabled but `policy.jsonc` is missing.                          |
+| `policy/policy-jsonc-invalid`                | Policy cannot be parsed or contains malformed rule entries.               |
+| `policy/policy-hash-mismatch`                | Policy does not match configured `expectedHash`.                          |
+| `policy/attestation-hash-mismatch`           | Current policy evidence no longer matches the accepted attestation.       |
+| `policy/channels-denied-provider`            | An enabled channel matches a channel deny rule.                           |
+| `policy/channels-denied-provider-running`    | A denied channel account is still running in supplied runtime evidence.   |
+| `policy/mcp-denied-server`                   | A configured MCP server is denied by policy.                              |
+| `policy/mcp-unapproved-server`               | A configured MCP server is outside the allowlist.                         |
+| `policy/models-denied-provider`              | A configured model provider or model ref uses a denied provider.          |
+| `policy/models-unapproved-provider`          | A configured model provider or model ref is outside the allowlist.        |
+| `policy/network-private-access-enabled`      | A private-network SSRF escape hatch is enabled when policy denies it.     |
+| `policy/gateway-non-loopback-bind`           | Gateway bind posture permits non-loopback exposure when policy denies it. |
+| `policy/gateway-auth-disabled`               | Gateway authentication is disabled when policy requires auth.             |
+| `policy/gateway-rate-limit-missing`          | Gateway auth rate-limit posture is not explicit when policy requires it.  |
+| `policy/gateway-control-ui-insecure`         | Gateway Control UI insecure exposure toggles are enabled.                 |
+| `policy/gateway-tailscale-funnel`            | Gateway Tailscale Funnel exposure is enabled when policy denies it.       |
+| `policy/gateway-remote-enabled`              | Gateway remote mode/config is enabled when policy denies it.              |
+| `policy/gateway-http-endpoint-enabled`       | A Gateway HTTP API endpoint is enabled while denied by policy.            |
+| `policy/gateway-http-url-fetch-unrestricted` | Gateway HTTP URL-fetch input lacks a required URL allowlist.              |
+| `policy/secrets-inline-value`                | A secret input uses an inline value when policy requires a SecretRef.     |
+| `policy/secrets-unmanaged-provider`          | A SecretRef references a provider not declared under `secrets.providers`. |
+| `policy/secrets-denied-provider-source`      | A secret provider or reference uses a source denied by policy.            |
+| `policy/secrets-insecure-provider`           | A secret provider opts into insecure posture when policy denies it.       |
+| `policy/auth-profile-invalid-metadata`       | An auth profile is missing valid provider or mode metadata.               |
+| `policy/auth-profile-unapproved-mode`        | An auth profile mode is outside the policy allowlist.                     |
+| `policy/tools-missing-risk-level`            | A governed tool declaration is missing risk metadata.                     |
+| `policy/tools-unknown-risk-level`            | A governed tool declaration uses an unknown risk value.                   |
+| `policy/tools-missing-sensitivity-token`     | A governed tool declaration is missing sensitivity metadata.              |
+| `policy/tools-missing-owner`                 | A governed tool declaration is missing owner metadata.                    |
+| `policy/tools-unknown-sensitivity-token`     | A governed tool declaration uses an unknown sensitivity value.            |
 
 Example JSON finding:
 
@@ -409,6 +456,21 @@ Example network finding:
   "ocPath": "oc://openclaw.config/browser/ssrfPolicy/dangerouslyAllowPrivateNetwork",
   "target": "oc://openclaw.config/browser/ssrfPolicy/dangerouslyAllowPrivateNetwork",
   "requirement": "oc://policy.jsonc/network/privateNetwork/allow"
+}
+```
+
+Example Gateway exposure finding:
+
+```json
+{
+  "checkId": "policy/gateway-non-loopback-bind",
+  "severity": "error",
+  "message": "Gateway bind setting 'gateway-bind' permits non-loopback exposure.",
+  "source": "policy",
+  "path": "openclaw config",
+  "ocPath": "oc://openclaw.config/gateway/bind",
+  "target": "oc://openclaw.config/gateway/bind",
+  "requirement": "oc://policy.jsonc/gateway/exposure/allowNonLoopbackBind"
 }
 ```
 
