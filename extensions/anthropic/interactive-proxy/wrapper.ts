@@ -138,7 +138,16 @@ async function main(): Promise<void> {
 
   // Run claude in interactive (subscription) mode — stdout is TUI output, ignored here;
   // all assistant content arrives via the MITM proxy's SSE tap above.
-  const claude = spawn("claude", claudeArgs, {
+  //
+  // Prefer the binary path that the parent cli-backend already resolved (passed
+  // via env by cli-backend-interactive's normalizeConfig). Falling back to a
+  // bare "claude" PATH lookup is unreliable on Windows: spawn without shell
+  // only matches via PATHEXT, so a winget-installed claude.exe can shadow the
+  // npm install that OpenClaw actually configured, and pass it flags it
+  // doesn't recognise (e.g. --effort on older versions).
+  const claudeBinary = process.env["OPENCLAW_INTERACTIVE_CLAUDE_BINARY"] || "claude";
+  dbg("spawning claude binary:", claudeBinary);
+  const claude = spawn(claudeBinary, claudeArgs, {
     env: claudeEnv,
     stdio: ["inherit", "ignore", "inherit"],
   });

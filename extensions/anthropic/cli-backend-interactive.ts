@@ -127,7 +127,27 @@ export function buildAnthropicInteractiveCliBackend(): CliBackendPlugin {
       },
       serialize: true,
     },
-    normalizeConfig: normalizeClaudeBackendConfig,
+    // After mergeBackendConfig spreads the inherited claude-cli override on top
+    // of our base, `merged.command` becomes the inherited claude binary path
+    // (e.g. an absolute path to claude.exe). We need:
+    //   1. `command` forced back to "bun" so the wrapper actually runs as a
+    //      script (otherwise claude.exe would be spawned with WRAPPER_PATH as
+    //      a positional prompt and the MITM proxy never starts).
+    //   2. The inherited claude binary path stashed on env so wrapper.ts can
+    //      spawn that exact binary, bypassing PATH lookups that can shadow it
+    //      with a different claude install (e.g. winget vs npm on Windows).
+    normalizeConfig: (merged, context) => {
+      const inheritedClaudeBinary = merged.command;
+      const normalized = normalizeClaudeBackendConfig(merged, context);
+      return {
+        ...normalized,
+        command: "bun",
+        env: {
+          ...normalized.env,
+          OPENCLAW_INTERACTIVE_CLAUDE_BINARY: inheritedClaudeBinary,
+        },
+      };
+    },
     resolveExecutionArgs: resolveClaudeCliExecutionArgs,
     inheritUserConfigFrom: {
       backendId: CLAUDE_CLI_BACKEND_ID,
