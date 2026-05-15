@@ -215,8 +215,25 @@ export function resolveCliBackendConfig(
   };
   const runtimeTextTransforms = resolveRuntimeTextTransforms();
   const configured = cfg?.agents?.defaults?.cliBackends ?? {};
-  const override = pickBackendConfig(configured, normalized);
+  const directOverride = pickBackendConfig(configured, normalized);
   const registered = resolveRegisteredBackend(normalized);
+  let override = directOverride;
+  if (!override && registered?.inheritUserConfigFrom) {
+    const inherited = pickBackendConfig(
+      configured,
+      normalizeBackendKey(registered.inheritUserConfigFrom.backendId),
+    );
+    if (inherited) {
+      const filterArgs = registered.inheritUserConfigFrom.filterArgs;
+      override = filterArgs
+        ? {
+            ...inherited,
+            ...(inherited.args ? { args: [...filterArgs(inherited.args)] } : {}),
+            ...(inherited.resumeArgs ? { resumeArgs: [...filterArgs(inherited.resumeArgs)] } : {}),
+          }
+        : inherited;
+    }
+  }
   if (registered) {
     const merged = mergeBackendConfig(registered.config, override);
     const config = registered.normalizeConfig

@@ -277,7 +277,8 @@ function resolveCliTranscriptReplyText(result: EmbeddedPiRunResult): string {
 }
 
 function isClaudeCliProvider(provider: string): boolean {
-  return provider.trim().toLowerCase() === "claude-cli";
+  const p = provider.trim().toLowerCase();
+  return p === "claude-cli" || p === "claude-cli-interactive";
 }
 
 export async function persistAcpTurnTranscript(params: {
