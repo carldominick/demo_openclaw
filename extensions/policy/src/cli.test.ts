@@ -2,8 +2,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearConfigCache } from "../../../src/config/config.js";
-import { clearHealthChecksForTest } from "../../../src/flows/health-check-registry.js";
+import { clearConfigCache, clearHealthChecksForTest } from "openclaw/plugin-sdk/plugin-test-runtime";
 import { policyCheckCommand, policyWatchCommand } from "./cli.js";
 import { resetPolicyDoctorChecksForTest } from "./doctor/register.js";
 import {

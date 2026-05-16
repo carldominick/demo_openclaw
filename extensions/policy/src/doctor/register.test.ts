@@ -2,17 +2,17 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../../../src/config/config.js";
-import { runDoctorLintChecks } from "../../../../src/flows/doctor-lint-flow.js";
-import { runDoctorHealthRepairs } from "../../../../src/flows/doctor-repair-flow.js";
+import {
+  listHealthChecks,
+  runDoctorLintChecks,
+  type HealthCheckContext,
+  type HealthRepairContext,
+  type OpenClawConfig,
+} from "openclaw/plugin-sdk/health";
 import {
   clearHealthChecksForTest,
-  listHealthChecks,
-} from "../../../../src/flows/health-check-registry.js";
-import type {
-  HealthCheckContext,
-  HealthRepairContext,
-} from "../../../../src/flows/health-checks.js";
+  runDoctorHealthRepairs,
+} from "openclaw/plugin-sdk/plugin-test-runtime";
 import { createPolicyAttestation, policyDocumentHash } from "../policy-state.js";
 import { registerPolicyDoctorChecks, resetPolicyDoctorChecksForTest } from "./register.js";
 
