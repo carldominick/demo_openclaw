@@ -1,6 +1,9 @@
 // Focused public test helpers for plugin runtime, registry, and setup fixtures.
 
 export { setDefaultChannelPluginRegistryForTests } from "../commands/channel-test-registry.js";
+export { clearConfigCache } from "../config/config.js";
+export { runDoctorHealthRepairs } from "../flows/doctor-repair-flow.js";
+export { clearHealthChecksForTest } from "../flows/health-check-registry.js";
 export {
   createEmptyPluginRegistry,
   createPluginRegistry,
