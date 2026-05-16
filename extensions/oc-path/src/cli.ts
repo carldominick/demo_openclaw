@@ -13,18 +13,12 @@ import {
   OcEmitSentinelError,
   OcPathError,
   REDACTED_SENTINEL,
-  emitJsonc,
-  emitJsonl,
-  emitMd,
-  emitYaml,
+  emitOcDocument,
   findOcPaths,
   formatOcPath,
   inferKind,
-  parseJsonc,
-  parseJsonl,
-  parseMd,
+  parseOcDocument,
   parseOcPath,
-  parseYaml,
   resolveOcPath,
   setOcPath,
   type OcAst,
@@ -161,33 +155,13 @@ function catchSentinel<T>(
 
 async function loadAst(absPath: string, fileName: string): Promise<OcAst> {
   const raw = await fs.readFile(absPath, "utf-8");
-  const kind = inferKind(fileName);
-  if (kind === "jsonc") {
-    return parseJsonc(raw).ast;
-  }
-  if (kind === "jsonl") {
-    return parseJsonl(raw).ast;
-  }
-  if (kind === "yaml") {
-    return parseYaml(raw).ast;
-  }
-  return parseMd(raw).ast;
+  return parseOcDocument(raw, { fileName, kind: inferKind(fileName) ?? "md" }).ast;
 }
 
 function emitForKind(ast: OcAst, fileName?: string): string {
   // Plumb fileName so sentinel errors carry file context.
   const opts = fileName !== undefined ? { fileNameForGuard: fileName } : {};
-  switch (ast.kind) {
-    case "jsonc":
-      return emitJsonc(ast, opts);
-    case "jsonl":
-      return emitJsonl(ast, opts);
-    case "md":
-      return emitMd(ast, opts);
-    case "yaml":
-      return emitYaml(ast, opts);
-  }
-  return "";
+  return emitOcDocument(ast, opts);
 }
 
 function resolveFsPath(path: OcPath, options: PathCommandOptions): string {
