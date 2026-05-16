@@ -3,7 +3,7 @@
  *
  * `parseOcPath` parses an `oc://` address. These helpers parse and
  * emit the document that address points into, using the filename to
- * choose the concrete markdown / jsonc / jsonl codec.
+ * choose the concrete markdown / jsonc / jsonl / yaml codec.
  *
  * @module @openclaw/oc-path/document
  */
@@ -21,6 +21,9 @@ import { emitJsonl } from "./jsonl/emit.js";
 import { parseJsonl } from "./jsonl/parse.js";
 import { parseMd } from "./parse.js";
 import type { OcAst } from "./universal.js";
+import type { YamlEmitOptions } from "./yaml/emit.js";
+import { emitYaml } from "./yaml/emit.js";
+import { parseYaml } from "./yaml/parse.js";
 
 export interface ParseOcDocumentOptions {
   readonly fileName: string;
@@ -33,7 +36,10 @@ export interface ParseOcDocumentResult {
   readonly kind: OcKind;
 }
 
-export type EmitOcDocumentOptions = EmitOptions & JsoncEmitOptions & JsonlEmitOptions;
+export type EmitOcDocumentOptions = EmitOptions &
+  JsoncEmitOptions &
+  JsonlEmitOptions &
+  YamlEmitOptions;
 
 export class OcDocumentKindError extends Error {
   constructor(fileName: string) {
@@ -58,6 +64,8 @@ export function parseOcDocument(
       return { ...parseJsonc(raw), kind };
     case "jsonl":
       return { ...parseJsonl(raw), kind };
+    case "yaml":
+      return { ...parseYaml(raw), kind };
   }
 }
 
@@ -69,5 +77,7 @@ export function emitOcDocument(ast: OcAst, options: EmitOcDocumentOptions = {}):
       return emitJsonc(ast, options);
     case "jsonl":
       return emitJsonl(ast, options);
+    case "yaml":
+      return emitYaml(ast, options);
   }
 }
