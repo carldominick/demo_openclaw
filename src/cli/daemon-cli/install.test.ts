@@ -22,14 +22,12 @@ const hasConfiguredSecretInputMock = vi.hoisted(() =>
   }),
 );
 const resolveGatewayAuthMock = vi.hoisted(() =>
-  vi.fn(
-    (): ResolvedGatewayAuth => ({
-      mode: "token",
-      token: undefined,
-      password: undefined,
-      allowTailscale: false,
-    }),
-  ),
+  vi.fn<() => ResolvedGatewayAuth>(() => ({
+    mode: "token",
+    token: undefined,
+    password: undefined,
+    allowTailscale: false,
+  })),
 );
 const resolveSecretRefValuesMock = vi.hoisted(() => vi.fn());
 const randomTokenMock = vi.hoisted(() => vi.fn(() => "generated-token"));
