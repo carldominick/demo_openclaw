@@ -99,6 +99,7 @@ Docs: https://docs.openclaw.ai
 
 ### Changes
 
+- Fix [openclaw#75358](https://github.com/openclaw/openclaw/issues/75358): document-extract plugin falls back to pdftoppm when @napi-rs/canvas is unavailable on headless Linux. The fallback now invokes `pdftoppm` with `-scale-to-x`/`-scale-to-y` derived from `resolveRenderPlan`, so the rendered PNG honors the `maxPixels` budget for large pages and small budgets.
 - Channels/SDK: add normalized command turn facts to channel turn construction and expose command-turn helpers for plugin inbound contexts.
 - Agents/config: support per-agent bootstrap profile overrides for `contextInjection`, `bootstrapMaxChars`, and `bootstrapTotalMaxChars`, inheriting from `agents.defaults` when omitted. Fixes #69966. Thanks @BunsDev.
 - Dependencies: route root ambient Node proxy agents through `@openclaw/proxyline` and drop root `proxy-agent`, `https-proxy-agent`, and `minimatch` dependencies.
