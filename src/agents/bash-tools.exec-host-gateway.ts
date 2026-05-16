@@ -409,6 +409,7 @@ export async function processGatewayAllowlist(
       const { baseDecision, approvedByAsk, deniedReason } = createExecApprovalDecisionState({
         decision: preResolvedDecision,
         askFallback,
+        denylistFallbackPrechecked: askFallback === "denylist",
       });
       const strictInlineEvalDecision = enforceStrictInlineEvalApprovalBoundary({
         baseDecision,
@@ -478,6 +479,7 @@ export async function processGatewayAllowlist(
       } = createExecApprovalDecisionState({
         decision,
         askFallback,
+        denylistFallbackPrechecked: askFallback === "denylist",
       });
       let approvedByAsk = initialApprovedByAsk;
       let deniedReason = initialDeniedReason;
