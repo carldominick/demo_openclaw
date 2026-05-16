@@ -92,7 +92,7 @@ export async function policyWatchCommand(
 ): Promise<number> {
   const intervalMs = normalizeWatchIntervalMs(options.intervalMs);
   let previousKey: string | undefined;
-  do {
+  for (;;) {
     const report = await buildPolicyCheckReport(options, runtime);
     const status = policyWatchStatus(report);
     const key = `${status}:${report.attestation.attestationHash ?? ""}:${report.exitCode}`;
@@ -108,7 +108,7 @@ export async function policyWatchCommand(
     } else {
       await sleep(intervalMs);
     }
-  } while (true);
+  }
 }
 
 async function buildPolicyCheckReport(
