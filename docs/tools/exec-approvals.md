@@ -137,6 +137,9 @@ allowlist matches, safe-bin matches, durable `allow-always` trust, and process
 spawn. A match denies the command immediately and logs a policy denial. There is
 no approval override.
 
+For setup steps, rule examples, UI guidance, default curl/wget behavior, and
+troubleshooting, see [Exec denylist](/tools/exec-denylist).
+
 Set `tools.exec.logDenylistDenials: false` to suppress denylist decision log
 entries. The default is `true`.
 
