@@ -5716,6 +5716,7 @@ public struct PluginApprovalRequestParams: Codable, Sendable {
     public let turnsourceto: String?
     public let turnsourceaccountid: String?
     public let turnsourcethreadid: AnyCodable?
+    public let metadata: AnyCodable?
     public let timeoutms: Int?
     public let twophase: Bool?
 
@@ -5733,6 +5734,7 @@ public struct PluginApprovalRequestParams: Codable, Sendable {
         turnsourceto: String?,
         turnsourceaccountid: String?,
         turnsourcethreadid: AnyCodable?,
+        metadata: AnyCodable?,
         timeoutms: Int?,
         twophase: Bool?)
     {
@@ -5749,6 +5751,7 @@ public struct PluginApprovalRequestParams: Codable, Sendable {
         self.turnsourceto = turnsourceto
         self.turnsourceaccountid = turnsourceaccountid
         self.turnsourcethreadid = turnsourcethreadid
+        self.metadata = metadata
         self.timeoutms = timeoutms
         self.twophase = twophase
     }
@@ -5767,6 +5770,7 @@ public struct PluginApprovalRequestParams: Codable, Sendable {
         case turnsourceto = "turnSourceTo"
         case turnsourceaccountid = "turnSourceAccountId"
         case turnsourcethreadid = "turnSourceThreadId"
+        case metadata
         case timeoutms = "timeoutMs"
         case twophase = "twoPhase"
     }
