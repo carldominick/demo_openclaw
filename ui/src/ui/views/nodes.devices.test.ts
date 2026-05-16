@@ -146,7 +146,7 @@ describe("nodes exec approvals rendering", () => {
     );
 
     expect(saveButton).toBeInstanceOf(HTMLButtonElement);
-    expect((saveButton as HTMLButtonElement | undefined)?.disabled).toBe(true);
+    expect(saveButton?.disabled).toBe(true);
     expect(card.textContent).toContain("Denylist rules need a pattern and only i, m, or u flags");
   });
 
@@ -175,7 +175,7 @@ describe("nodes exec approvals rendering", () => {
     );
 
     expect(saveButton).toBeInstanceOf(HTMLButtonElement);
-    expect((saveButton as HTMLButtonElement | undefined)?.disabled).toBe(true);
+    expect(saveButton?.disabled).toBe(true);
     expect(card.textContent).toContain("Denylist rules need a pattern and only i, m, or u flags");
   });
 
@@ -209,7 +209,7 @@ describe("nodes exec approvals rendering", () => {
     );
 
     expect(saveButton).toBeInstanceOf(HTMLButtonElement);
-    expect((saveButton as HTMLButtonElement | undefined)?.disabled).toBe(false);
+    expect(saveButton?.disabled).toBe(false);
     expect(card.textContent).not.toContain(
       "Denylist rules need a pattern and only i, m, or u flags",
     );
