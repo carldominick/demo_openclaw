@@ -50,6 +50,7 @@ import { markAuthProfileBlockedUntil, resolveAgentDir } from "openclaw/plugin-sd
 import {
   emitTrustedDiagnosticEvent,
   onInternalDiagnosticEvent,
+  waitForDiagnosticEventsDrained,
   type DiagnosticEventPayload,
 } from "openclaw/plugin-sdk/diagnostic-runtime";
 import { pathExists } from "openclaw/plugin-sdk/security-runtime";
@@ -2919,7 +2920,7 @@ function toCodexDynamicToolProtocolResponse(
 }
 
 function waitForDiagnosticEventDrain(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
+  return waitForDiagnosticEventsDrained();
 }
 
 type TerminalToolExecutionDiagnostic = Extract<
