@@ -734,12 +734,42 @@ const shellCompletionCheck: HealthCheck = {
   },
 };
 
+const startupChannelMaintenanceCheck: HealthCheck = {
+  id: "core/doctor/startup-channel-maintenance",
+  kind: "core",
+  description: "Channel plugin startup maintenance runs through structured doctor repair.",
+  source: "doctor",
+  async detect(ctx, scope) {
+    if (ctx.mode !== "fix" || scope?.findings !== undefined) {
+      return [];
+    }
+    return [
+      {
+        checkId: "core/doctor/startup-channel-maintenance",
+        severity: "info",
+        message: "Channel plugin startup maintenance should run during doctor repair.",
+      },
+    ];
+  },
+  async repair(ctx) {
+    const { maybeRunDoctorStartupChannelMaintenance } =
+      await import("./doctor-startup-channel-maintenance.js");
+    await maybeRunDoctorStartupChannelMaintenance({
+      cfg: ctx.cfg,
+      runtime: ctx.runtime,
+      shouldRepair: true,
+    });
+    return { changes: [] };
+  },
+};
+
 const convertedWorkflowChecks: readonly HealthCheck[] = [
   claudeCliCheck,
   gatewayAuthCheck,
   legacyStateCheck,
   legacyWhatsAppCrontabCheck,
   gatewayPlatformNotesCheck,
+  startupChannelMaintenanceCheck,
   securityCheck,
   browserCheck,
   openAIOAuthTlsCheck,
