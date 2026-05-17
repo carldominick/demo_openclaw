@@ -550,6 +550,64 @@ describe("channel-streaming", () => {
     });
   });
 
+  it("keys tool progress by tool call id and preserves status-only completion updates", () => {
+    const first = buildChannelProgressDraftLine(
+      {
+        event: "tool",
+        toolCallId: "call-1",
+        name: "bash",
+        phase: "start",
+      },
+      { commandText: "status" },
+    );
+    const second = buildChannelProgressDraftLine(
+      {
+        event: "tool",
+        toolCallId: "call-2",
+        name: "bash",
+        phase: "start",
+      },
+      { commandText: "status" },
+    );
+    const secondDone = buildChannelProgressDraftLine(
+      {
+        event: "command-output",
+        toolCallId: "call-2",
+        phase: "end",
+        name: "bash",
+        exitCode: 0,
+      },
+      { commandText: "status" },
+    );
+    if (!first || !second || !secondDone) {
+      throw new Error("expected tool call progress lines");
+    }
+
+    const lines = mergeChannelProgressDraftLine(
+      mergeChannelProgressDraftLine([], first, { maxLines: 4 }),
+      second,
+      { maxLines: 4 },
+    );
+    const updated = mergeChannelProgressDraftLine(lines, secondDone, { maxLines: 4 });
+
+    expect(lines).toHaveLength(2);
+    expect(lines.map((line) => (typeof line === "object" ? line.id : undefined))).toEqual([
+      "call-1",
+      "call-2",
+    ]);
+    expect(lines.map((line) => (typeof line === "object" ? line.text : line))).toEqual([
+      "🛠️ Bash",
+      "🛠️ Bash",
+    ]);
+    expect(updated).toHaveLength(2);
+    expect(updated.at(-1)).toMatchObject({
+      id: "call-2",
+      kind: "command-output",
+      status: "completed",
+      text: "🛠️ completed",
+    });
+  });
+
   it("starts progress drafts after five seconds or a second work event", async () => {
     vi.useFakeTimers();
     const onStart = vi.fn(async () => {});

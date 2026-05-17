@@ -460,9 +460,61 @@ describe("native Slack progress stream chunks", () => {
       }),
     ).toEqual([
       { type: "plan_update", title: "Shelling..." },
-      { type: "task_update", id: "cmd_1_1", title: "🛠️ Exec", status: "in_progress" },
-      { type: "task_update", id: "cmd_2_2", title: "🛠️ Exec", status: "in_progress" },
+      {
+        type: "task_update",
+        id: expect.stringMatching(/^cmd_1_[a-f0-9]{8}$/u),
+        title: "🛠️ Exec",
+        status: "in_progress",
+      },
+      {
+        type: "task_update",
+        id: expect.stringMatching(/^cmd_2_[a-f0-9]{8}$/u),
+        title: "🛠️ Exec",
+        status: "in_progress",
+      },
     ]);
+  });
+
+  it("keeps id-derived native task ids stable when completion changes visible status text", () => {
+    const running = buildSlackProgressStreamUpdateChunks({
+      title: "Shelling...",
+      lines: [
+        {
+          id: "call-2",
+          kind: "tool",
+          icon: "🛠️",
+          label: "Bash",
+          text: "🛠️ Bash",
+          toolName: "bash",
+        },
+      ],
+    });
+    const completed = buildSlackProgressStreamUpdateChunks({
+      title: "Shelling...",
+      lines: [
+        {
+          id: "call-2",
+          kind: "command-output",
+          icon: "🛠️",
+          label: "Bash",
+          detail: "completed",
+          status: "completed",
+          text: "🛠️ completed",
+          toolName: "bash",
+        },
+      ],
+    });
+
+    const runningTaskId =
+      running?.[1] && typeof running[1] === "object" && "id" in running[1]
+        ? running[1].id
+        : undefined;
+    expect(running?.[1]).toMatchObject({ id: expect.stringMatching(/^call_2_[a-f0-9]{8}$/u) });
+    expect(completed?.[1]).toMatchObject({
+      id: runningTaskId,
+      status: "complete",
+      title: "Bash — completed",
+    });
   });
 
   it("does not emit native stream chunks when there are no tasks", () => {

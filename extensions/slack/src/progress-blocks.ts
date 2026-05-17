@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AnyChunk } from "@slack/types";
 import type { Block, KnownBlock } from "@slack/web-api";
 import type { ChannelProgressDraftLine } from "openclaw/plugin-sdk/channel-streaming";
@@ -117,6 +118,11 @@ function slugTaskIdPart(value: string | undefined): string {
   return normalized || "task";
 }
 
+function stableTaskIdPart(value: string): string {
+  const suffix = createHash("sha256").update(value).digest("hex").slice(0, 8);
+  return `${slugTaskIdPart(value)}_${suffix}`;
+}
+
 function buildPlanTasks(params: {
   lines: readonly ChannelProgressDraftLine[];
   maxLineChars?: number;
@@ -127,7 +133,9 @@ function buildPlanTasks(params: {
   );
   return params.lines.slice(-SLACK_MAX_BLOCKS).map((line, index) => ({
     type: "task_card",
-    task_id: `${slugTaskIdPart(line.id ?? line.toolName ?? line.kind ?? line.label)}_${index + 1}`,
+    task_id: line.id
+      ? stableTaskIdPart(line.id)
+      : `${slugTaskIdPart(line.toolName ?? line.kind ?? line.label)}_${index + 1}`,
     title: lineTaskTitle(line, maxLineChars),
     status: lineTaskStatus(line),
   }));

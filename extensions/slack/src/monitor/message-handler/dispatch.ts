@@ -1479,6 +1479,8 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
                   account.config,
                   {
                     event: "tool",
+                    itemId: payload.itemId,
+                    toolCallId: payload.toolCallId,
                     name: payload.name,
                     phase: payload.phase,
                     args: payload.args,
@@ -1541,6 +1543,7 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
                 buildChannelProgressDraftLine({
                   event: "command-output",
                   itemId: payload.itemId,
+                  toolCallId: payload.toolCallId,
                   phase: payload.phase,
                   title: payload.title,
                   name: payload.name,
