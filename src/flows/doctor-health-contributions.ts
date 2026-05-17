@@ -255,6 +255,10 @@ async function runStructuredHealthRepairs(ctx: DoctorHealthFlowContext): Promise
     cfg: ctx.cfg,
     cwd: workspaceDir,
     configPath: ctx.configPath,
+    doctor: {
+      options: ctx.options,
+      confirm: (params) => ctx.prompter.confirm(params),
+    },
   });
   ctx.cfg = result.config;
   if (result.changes.length > 0) {
@@ -839,6 +843,7 @@ export function resolveDoctorHealthContributions(): DoctorHealthContribution[] {
     createDoctorHealthContribution({
       id: "doctor:startup-channel-maintenance",
       label: "Startup channel maintenance",
+      healthCheckIds: ["core/doctor/startup-channel-maintenance"],
       run: runStartupChannelMaintenanceHealth,
     }),
     createDoctorHealthContribution({
@@ -868,6 +873,7 @@ export function resolveDoctorHealthContributions(): DoctorHealthContribution[] {
     createDoctorHealthContribution({
       id: "doctor:systemd-linger",
       label: "systemd linger",
+      healthCheckIds: ["core/doctor/systemd-linger"],
       run: runSystemdLingerHealth,
     }),
     createDoctorHealthContribution({
@@ -891,6 +897,7 @@ export function resolveDoctorHealthContributions(): DoctorHealthContribution[] {
     createDoctorHealthContribution({
       id: "doctor:shell-completion",
       label: "Shell completion",
+      healthCheckIds: ["core/doctor/shell-completion"],
       run: runShellCompletionHealth,
     }),
     createDoctorHealthContribution({

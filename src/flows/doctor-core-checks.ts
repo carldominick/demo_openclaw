@@ -709,6 +709,31 @@ const workspaceSuggestionsCheck: HealthCheck = {
   },
 };
 
+const shellCompletionCheck: HealthCheck = {
+  id: "core/doctor/shell-completion",
+  kind: "core",
+  description: "Shell completion status is detected and repairable through cached completion.",
+  source: "doctor",
+  async detect(ctx) {
+    const { detectShellCompletionHealth } = await import("../commands/doctor-completion.js");
+    return detectShellCompletionHealth(ctx.doctor?.options);
+  },
+  async repair(ctx) {
+    const { repairShellCompletionHealth } = await import("../commands/doctor-completion.js");
+    const result = await repairShellCompletionHealth({
+      options: ctx.doctor?.options,
+      deps: {
+        confirm: ctx.doctor?.confirm,
+      },
+    });
+    return {
+      status: result.status,
+      changes: result.changes,
+      warnings: result.warnings,
+    };
+  },
+};
+
 const convertedWorkflowChecks: readonly HealthCheck[] = [
   claudeCliCheck,
   gatewayAuthCheck,
@@ -720,6 +745,7 @@ const convertedWorkflowChecks: readonly HealthCheck[] = [
   openAIOAuthTlsCheck,
   hooksModelCheck,
   bootstrapSizeCheck,
+  shellCompletionCheck,
   workspaceSuggestionsCheck,
 ];
 
