@@ -493,6 +493,63 @@ describe("channel-streaming", () => {
     ).toBe("🛠️ Exec\n• Checking the app-server stream");
   });
 
+  it("keeps identical command item lines distinct by item id and updates completion in place", () => {
+    const first = buildChannelProgressDraftLine(
+      {
+        event: "item",
+        itemId: "cmd-1",
+        itemKind: "command",
+        name: "exec",
+        progressText: "echo one",
+      },
+      { commandText: "status" },
+    );
+    const second = buildChannelProgressDraftLine(
+      {
+        event: "item",
+        itemId: "cmd-2",
+        itemKind: "command",
+        name: "exec",
+        progressText: "echo two",
+      },
+      { commandText: "status" },
+    );
+    const secondDone = buildChannelProgressDraftLine({
+      event: "command-output",
+      itemId: "cmd-2",
+      name: "exec",
+      phase: "end",
+      exitCode: 0,
+    });
+    if (!first || !second || !secondDone) {
+      throw new Error("expected command progress lines");
+    }
+
+    const lines = mergeChannelProgressDraftLine(
+      mergeChannelProgressDraftLine([], first, { maxLines: 4 }),
+      second,
+      { maxLines: 4 },
+    );
+    const updated = mergeChannelProgressDraftLine(lines, secondDone, { maxLines: 4 });
+
+    expect(lines).toHaveLength(2);
+    expect(lines.map((line) => (typeof line === "object" ? line.id : undefined))).toEqual([
+      "cmd-1",
+      "cmd-2",
+    ]);
+    expect(lines.map((line) => (typeof line === "object" ? line.text : line))).toEqual([
+      "🛠️ Exec",
+      "🛠️ Exec",
+    ]);
+    expect(updated).toHaveLength(2);
+    expect(updated.at(-1)).toMatchObject({
+      id: "cmd-2",
+      kind: "command-output",
+      status: "completed",
+      text: "🛠️ completed",
+    });
+  });
+
   it("starts progress drafts after five seconds or a second work event", async () => {
     vi.useFakeTimers();
     const onStart = vi.fn(async () => {});

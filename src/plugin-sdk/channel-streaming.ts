@@ -235,6 +235,7 @@ export type ChannelProgressDraftLineInput =
     }
   | {
       event: "command-output";
+      itemId?: string;
       phase?: string;
       title?: string;
       name?: string;
@@ -286,6 +287,7 @@ function buildNamedProgressLine(
   metas: readonly (string | undefined | null)[] | undefined,
   options?: ChannelProgressLineOptions,
   fields?: {
+    id?: string;
     status?: string;
   },
 ): ChannelProgressDraftLine | undefined {
@@ -304,6 +306,7 @@ function buildNamedProgressLine(
     ? text.slice(prefix.length + 2).trim()
     : compactCommandPrefix;
   return {
+    ...(fields?.id ? { id: fields.id } : {}),
     kind,
     text,
     label: display.label,
@@ -426,6 +429,7 @@ export function buildChannelProgressDraftLine(
       }
       if (name) {
         return buildNamedProgressLine(input.event, name, [meta], options, {
+          id: input.itemId,
           status: input.status,
         });
       }
@@ -478,7 +482,7 @@ export function buildChannelProgressDraftLine(
         input.name ?? "exec",
         [status, input.title],
         options,
-        { status },
+        { id: input.itemId, status },
       );
     }
     case "patch": {
@@ -905,6 +909,7 @@ export function mergeChannelProgressDraftLine<TLine extends string | ChannelProg
       next[existingIndex] = line;
       return next.slice(-maxLines);
     }
+    return [...lines, line].slice(-maxLines);
   }
   const previous = normalizeChannelProgressDraftLineIdentity(lines.at(-1));
   if (previous === normalized) {
