@@ -16,17 +16,47 @@ function progressLine(index: number) {
   };
 }
 
-function expectPlanTask(task: unknown, fields: { task_id: string; title: string; status: string }) {
+function expectTaskUpdate(task: unknown, fields: { id: string; title: string; status: string }) {
   expect(task).toEqual({
-    type: "task_card",
-    task_id: fields.task_id,
+    type: "task_update",
+    id: fields.id,
     title: fields.title,
     status: fields.status,
   });
 }
 
 describe("buildSlackProgressDraftBlocks", () => {
-  it("renders structured progress lines as a Slack plan task-card", () => {
+  it("keeps legacy rich draft rendering as section field blocks", () => {
+    expect(
+      buildSlackProgressDraftBlocks({
+        label: "Shelling...",
+        lines: [
+          {
+            kind: "tool",
+            icon: "🛠️",
+            label: "Exec",
+            detail: "run tests",
+            text: "🛠️ Exec: run tests",
+            toolName: "exec",
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        type: "section",
+        text: { type: "mrkdwn", text: "*Shelling...*" },
+      },
+      {
+        type: "section",
+        fields: [
+          { type: "mrkdwn", text: "🛠️ *Exec*" },
+          { type: "mrkdwn", text: "run tests" },
+        ],
+      },
+    ]);
+  });
+
+  it("uses title as the legacy rich draft heading when label is absent", () => {
     expect(
       buildSlackProgressDraftBlocks({
         title: "Shelling...",
@@ -43,21 +73,20 @@ describe("buildSlackProgressDraftBlocks", () => {
       }),
     ).toEqual([
       {
-        type: "plan",
-        title: "Shelling...",
-        tasks: [
-          {
-            type: "task_card",
-            task_id: "exec_1",
-            title: "Exec — run tests",
-            status: "in_progress",
-          },
+        type: "section",
+        text: { type: "mrkdwn", text: "*Shelling...*" },
+      },
+      {
+        type: "section",
+        fields: [
+          { type: "mrkdwn", text: "🛠️ *Exec*" },
+          { type: "mrkdwn", text: "run tests" },
         ],
       },
     ]);
   });
 
-  it("uses configured max line chars for native plan task details", () => {
+  it("uses configured max line chars for legacy rich draft details", () => {
     const blocks = buildSlackProgressDraftBlocks({
       title: "Shelling...",
       maxLineChars: 64,
@@ -72,21 +101,19 @@ describe("buildSlackProgressDraftBlocks", () => {
       ],
     });
 
-    expect(blocks?.[0]).toEqual({
-      type: "plan",
-      title: "Shelling...",
-      tasks: [
+    expect(blocks?.[1]).toEqual({
+      type: "section",
+      fields: [
+        { type: "mrkdwn", text: "🛠️ *Exec*" },
         {
-          type: "task_card",
-          task_id: "tool_1",
-          title: "Exec — run tests in /Users/example/P…aw/packages/very/deep/path/example",
-          status: "in_progress",
+          type: "mrkdwn",
+          text: "run tests in /Users/example/P…aw/packages/very/deep/path/example",
         },
       ],
     });
   });
 
-  it("maps completed and failed progress statuses onto Slack plan task states", () => {
+  it("keeps completed and failed statuses in legacy rich draft details", () => {
     const blocks = buildSlackProgressDraftBlocks({
       title: "Shelling...",
       lines: [
@@ -109,62 +136,64 @@ describe("buildSlackProgressDraftBlocks", () => {
       ],
     });
 
-    const plan = blocks?.[0];
-    expect(plan).toMatchObject({
-      type: "plan",
-      title: "Shelling...",
+    expect(blocks?.[1]).toEqual({
+      type: "section",
+      fields: [
+        { type: "mrkdwn", text: "• *Exec*" },
+        { type: "mrkdwn", text: "command finished · completed" },
+      ],
     });
-    expectPlanTask((plan as { tasks?: unknown[] }).tasks?.[0], {
-      task_id: "exec_1",
-      title: "Exec — command finished · completed",
-      status: "complete",
-    });
-    expectPlanTask((plan as { tasks?: unknown[] }).tasks?.[1], {
-      task_id: "exec_2",
-      title: "Exec — command failed · exit 1",
-      status: "error",
+    expect(blocks?.[2]).toEqual({
+      type: "section",
+      fields: [
+        { type: "mrkdwn", text: "• *Exec*" },
+        { type: "mrkdwn", text: "command failed · exit 1" },
+      ],
     });
   });
 
-  it("keeps newest rich progress lines when capping Slack plan tasks", () => {
+  it("keeps newest rich progress lines when capping legacy draft blocks", () => {
     const blocksWithLabel = buildSlackProgressDraftBlocks({
       title: "Shelling...",
       lines: Array.from({ length: 60 }, (_value, index) => progressLine(index)),
     });
-    expect(blocksWithLabel).toHaveLength(1);
-    const planWithLabel = blocksWithLabel?.[0] as { tasks?: unknown[] };
-    expect(planWithLabel.tasks).toHaveLength(50);
-    expectPlanTask(planWithLabel.tasks?.[0], {
-      task_id: "tool_1",
-      title: "Exec 10 — run 10",
-      status: "in_progress",
+    expect(blocksWithLabel).toHaveLength(50);
+    expect(blocksWithLabel?.[0]).toEqual({
+      type: "section",
+      fields: [
+        { type: "mrkdwn", text: "🛠️ *Exec 10*" },
+        { type: "mrkdwn", text: "run 10" },
+      ],
     });
-    expectPlanTask(planWithLabel.tasks?.at(-1), {
-      task_id: "tool_50",
-      title: "Exec 59 — run 59",
-      status: "in_progress",
+    expect(blocksWithLabel?.at(-1)).toEqual({
+      type: "section",
+      fields: [
+        { type: "mrkdwn", text: "🛠️ *Exec 59*" },
+        { type: "mrkdwn", text: "run 59" },
+      ],
     });
 
     const blocksWithoutTitle = buildSlackProgressDraftBlocks({
       lines: Array.from({ length: 60 }, (_value, index) => progressLine(index)),
     });
-    expect(blocksWithoutTitle).toHaveLength(1);
-    const planWithoutTitle = blocksWithoutTitle?.[0] as { title?: string; tasks?: unknown[] };
-    expect(planWithoutTitle.title).toBe("Exec 59 — run 59");
-    expect(planWithoutTitle.tasks).toHaveLength(50);
-    expectPlanTask(planWithoutTitle.tasks?.[0], {
-      task_id: "tool_1",
-      title: "Exec 10 — run 10",
-      status: "in_progress",
+    expect(blocksWithoutTitle).toHaveLength(50);
+    expect(blocksWithoutTitle?.[0]).toEqual({
+      type: "section",
+      fields: [
+        { type: "mrkdwn", text: "🛠️ *Exec 10*" },
+        { type: "mrkdwn", text: "run 10" },
+      ],
     });
-    expectPlanTask(planWithoutTitle.tasks?.at(-1), {
-      task_id: "tool_50",
-      title: "Exec 59 — run 59",
-      status: "in_progress",
+    expect(blocksWithoutTitle?.at(-1)).toEqual({
+      type: "section",
+      fields: [
+        { type: "mrkdwn", text: "🛠️ *Exec 59*" },
+        { type: "mrkdwn", text: "run 59" },
+      ],
     });
   });
 
-  it("uses the newest meaningful progress step as the native plan title when no title is provided", () => {
+  it("renders legacy rich draft lines without a heading when no label or title is provided", () => {
     expect(
       buildSlackProgressDraftBlocks({
         lines: [
@@ -180,21 +209,16 @@ describe("buildSlackProgressDraftBlocks", () => {
       }),
     ).toEqual([
       {
-        type: "plan",
-        title: "Exec — run tests",
-        tasks: [
-          {
-            type: "task_card",
-            task_id: "exec_1",
-            title: "Exec — run tests",
-            status: "in_progress",
-          },
+        type: "section",
+        fields: [
+          { type: "mrkdwn", text: "🛠️ *Exec*" },
+          { type: "mrkdwn", text: "run tests" },
         ],
       },
     ]);
   });
 
-  it("preserves visible text in native plan tasks without structured detail", () => {
+  it("uses a blank legacy rich draft detail when structured detail is absent", () => {
     expect(
       buildSlackProgressDraftBlocks({
         lines: [
@@ -215,29 +239,205 @@ describe("buildSlackProgressDraftBlocks", () => {
       }),
     ).toEqual([
       {
-        type: "plan",
-        title: "Exec — run tests",
-        tasks: [
-          {
-            type: "task_card",
-            task_id: "item_1",
-            title: "prepare the workspace",
-            status: "in_progress",
-          },
-          {
-            type: "task_card",
-            task_id: "exec_2",
-            title: "Exec — run tests",
-            status: "in_progress",
-          },
+        type: "section",
+        fields: [
+          { type: "mrkdwn", text: "• *Preamble*" },
+          { type: "mrkdwn", text: "—" },
+        ],
+      },
+      {
+        type: "section",
+        fields: [
+          { type: "mrkdwn", text: "🛠️ *Exec*" },
+          { type: "mrkdwn", text: "run tests" },
         ],
       },
     ]);
   });
 
-  it("renders identical command progress lines as distinct native plan tasks when ids differ", () => {
+  it("does not emit legacy rich draft blocks when there are no lines or heading", () => {
     expect(
       buildSlackProgressDraftBlocks({
+        lines: [],
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe("native Slack progress stream chunks", () => {
+  it("starts native Slack progress with plan/task chunks instead of a static blocks plan", () => {
+    expect(
+      buildSlackProgressStreamStartChunks({
+        lines: [
+          { kind: "item", label: "Tool one", text: "tool one" },
+          { kind: "item", label: "Tool two", text: "tool two" },
+        ],
+      }),
+    ).toEqual([
+      { type: "plan_update", title: "tool two" },
+      { type: "task_update", id: "item_1", title: "tool one", status: "in_progress" },
+      { type: "task_update", id: "item_2", title: "tool two", status: "in_progress" },
+    ]);
+  });
+
+  it("uses configured max line chars for native task details", () => {
+    expect(
+      buildSlackProgressStreamStartChunks({
+        title: "Shelling...",
+        maxLineChars: 64,
+        lines: [
+          {
+            kind: "tool",
+            icon: "🛠️",
+            label: "Exec",
+            detail: "run tests in /Users/example/Projects/openclaw/packages/very/deep/path/example",
+            text: "🛠️ Exec: run tests in /Users/example/Projects/openclaw/packages/very/deep/path/example",
+          },
+        ],
+      }),
+    ).toEqual([
+      { type: "plan_update", title: "Shelling..." },
+      {
+        type: "task_update",
+        id: "tool_1",
+        title: "Exec — run tests in /Users/example/P…aw/packages/very/deep/path/example",
+        status: "in_progress",
+      },
+    ]);
+  });
+
+  it("maps completed and failed progress statuses onto native task states", () => {
+    expect(
+      buildSlackProgressStreamStartChunks({
+        title: "Shelling...",
+        lines: [
+          {
+            kind: "command-output",
+            label: "Exec",
+            detail: "command finished",
+            status: "completed",
+            text: "🛠️ Exec: completed",
+            toolName: "exec",
+          },
+          {
+            kind: "command-output",
+            label: "Exec",
+            detail: "command failed",
+            status: "exit 1",
+            text: "🛠️ Exec: exit 1",
+            toolName: "exec",
+          },
+        ],
+      }),
+    ).toEqual([
+      { type: "plan_update", title: "Shelling..." },
+      {
+        type: "task_update",
+        id: "exec_1",
+        title: "Exec — command finished · completed",
+        status: "complete",
+      },
+      {
+        type: "task_update",
+        id: "exec_2",
+        title: "Exec — command failed · exit 1",
+        status: "error",
+      },
+    ]);
+  });
+
+  it("keeps newest native task chunks when capping progress lines", () => {
+    const chunksWithTitle = buildSlackProgressStreamStartChunks({
+      title: "Shelling...",
+      lines: Array.from({ length: 60 }, (_value, index) => progressLine(index)),
+    });
+    expect(chunksWithTitle).toHaveLength(51);
+    expect(chunksWithTitle?.[0]).toEqual({ type: "plan_update", title: "Shelling..." });
+    expectTaskUpdate(chunksWithTitle?.[1], {
+      id: "tool_1",
+      title: "Exec 10 — run 10",
+      status: "in_progress",
+    });
+    expectTaskUpdate(chunksWithTitle?.at(-1), {
+      id: "tool_50",
+      title: "Exec 59 — run 59",
+      status: "in_progress",
+    });
+
+    const chunksWithoutTitle = buildSlackProgressStreamStartChunks({
+      lines: Array.from({ length: 60 }, (_value, index) => progressLine(index)),
+    });
+    expect(chunksWithoutTitle).toHaveLength(51);
+    expect(chunksWithoutTitle?.[0]).toEqual({
+      type: "plan_update",
+      title: "Exec 59 — run 59",
+    });
+    expectTaskUpdate(chunksWithoutTitle?.[1], {
+      id: "tool_1",
+      title: "Exec 10 — run 10",
+      status: "in_progress",
+    });
+    expectTaskUpdate(chunksWithoutTitle?.at(-1), {
+      id: "tool_50",
+      title: "Exec 59 — run 59",
+      status: "in_progress",
+    });
+  });
+
+  it("uses the newest meaningful progress step as the native plan title when no title is provided", () => {
+    expect(
+      buildSlackProgressStreamStartChunks({
+        lines: [
+          {
+            kind: "tool",
+            icon: "🛠️",
+            label: "Exec",
+            detail: "run tests",
+            text: "🛠️ Exec: run tests",
+            toolName: "exec",
+          },
+        ],
+      }),
+    ).toEqual([
+      { type: "plan_update", title: "Exec — run tests" },
+      {
+        type: "task_update",
+        id: "exec_1",
+        title: "Exec — run tests",
+        status: "in_progress",
+      },
+    ]);
+  });
+
+  it("preserves visible text in native tasks without structured detail", () => {
+    expect(
+      buildSlackProgressStreamStartChunks({
+        lines: [
+          {
+            kind: "item",
+            label: "Preamble",
+            text: "prepare the workspace",
+          },
+          {
+            kind: "tool",
+            icon: "🛠️",
+            label: "Exec",
+            detail: "run tests",
+            text: "🛠️ Exec: run tests",
+            toolName: "exec",
+          },
+        ],
+      }),
+    ).toEqual([
+      { type: "plan_update", title: "Exec — run tests" },
+      { type: "task_update", id: "item_1", title: "prepare the workspace", status: "in_progress" },
+      { type: "task_update", id: "exec_2", title: "Exec — run tests", status: "in_progress" },
+    ]);
+  });
+
+  it("renders identical command progress lines as distinct native tasks when ids differ", () => {
+    expect(
+      buildSlackProgressStreamStartChunks({
         title: "Shelling...",
         lines: [
           {
@@ -259,49 +459,19 @@ describe("buildSlackProgressDraftBlocks", () => {
         ],
       }),
     ).toEqual([
-      {
-        type: "plan",
-        title: "Shelling...",
-        tasks: [
-          {
-            type: "task_card",
-            task_id: "cmd_1_1",
-            title: "🛠️ Exec",
-            status: "in_progress",
-          },
-          {
-            type: "task_card",
-            task_id: "cmd_2_2",
-            title: "🛠️ Exec",
-            status: "in_progress",
-          },
-        ],
-      },
+      { type: "plan_update", title: "Shelling..." },
+      { type: "task_update", id: "cmd_1_1", title: "🛠️ Exec", status: "in_progress" },
+      { type: "task_update", id: "cmd_2_2", title: "🛠️ Exec", status: "in_progress" },
     ]);
   });
 
-  it("does not emit an empty Slack plan task-card when there are no tasks", () => {
+  it("does not emit native stream chunks when there are no tasks", () => {
     expect(
-      buildSlackProgressDraftBlocks({
+      buildSlackProgressStreamStartChunks({
         title: "Shelling...",
         lines: [],
       }),
     ).toBeUndefined();
-  });
-
-  it("starts native Slack progress with plan/task chunks instead of a static blocks plan", () => {
-    expect(
-      buildSlackProgressStreamStartChunks({
-        lines: [
-          { kind: "item", label: "Tool one", text: "tool one" },
-          { kind: "item", label: "Tool two", text: "tool two" },
-        ],
-      }),
-    ).toEqual([
-      { type: "plan_update", title: "tool two" },
-      { type: "task_update", id: "item_1", title: "tool one", status: "in_progress" },
-      { type: "task_update", id: "item_2", title: "tool two", status: "in_progress" },
-    ]);
   });
 
   it("updates native Slack progress without creating duplicate plan blocks", () => {

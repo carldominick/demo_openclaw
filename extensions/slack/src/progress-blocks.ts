@@ -2,9 +2,12 @@ import type { AnyChunk } from "@slack/types";
 import type { Block, KnownBlock } from "@slack/web-api";
 import type { ChannelProgressDraftLine } from "openclaw/plugin-sdk/channel-streaming";
 import { SLACK_MAX_BLOCKS } from "./blocks-input.js";
+import { escapeSlackMrkdwn } from "./monitor/mrkdwn.js";
 import { truncateSlackText } from "./truncate.js";
 
-const DEFAULT_SLACK_PROGRESS_DETAIL_MAX_CHARS = 48;
+const SLACK_PROGRESS_FIELD_MAX = 1800;
+const DEFAULT_SLACK_PROGRESS_DETAIL_MAX_CHARS = 120;
+const DEFAULT_SLACK_PROGRESS_TASK_DETAIL_MAX_CHARS = 48;
 const SLACK_PROGRESS_TASK_TITLE_MAX = 120;
 const SLACK_PROGRESS_PLAN_FALLBACK_TITLE = "Thinking";
 
@@ -17,14 +20,15 @@ type SlackPlanTask = {
   status: SlackPlanTaskStatus;
 };
 
-type SlackPlanBlock = {
-  type: "plan";
-  title: string;
-  tasks: SlackPlanTask[];
-};
+function field(text: string) {
+  return {
+    type: "mrkdwn" as const,
+    text: truncateSlackText(text, SLACK_PROGRESS_FIELD_MAX),
+  };
+}
 
-function resolveMaxLineChars(value: number | undefined): number {
-  return value && value > 0 ? Math.floor(value) : DEFAULT_SLACK_PROGRESS_DETAIL_MAX_CHARS;
+function resolveMaxLineChars(value: number | undefined, fallback: number): number {
+  return value && value > 0 ? Math.floor(value) : fallback;
 }
 
 function compactDetail(value: string, maxChars: number): string {
@@ -52,6 +56,15 @@ function lineDetailParts(line: ChannelProgressDraftLine): string[] {
   return [line.detail, line.status && !line.detail?.includes(line.status) ? line.status : undefined]
     .map((part) => part?.trim())
     .filter((part): part is string => Boolean(part));
+}
+
+function legacyLineTitle(line: ChannelProgressDraftLine): string {
+  return `${line.icon ?? "•"} *${escapeSlackMrkdwn(line.label)}*`;
+}
+
+function legacyLineDetail(line: ChannelProgressDraftLine, maxChars: number): string {
+  const detail = lineDetailParts(line).join(" · ");
+  return detail ? escapeSlackMrkdwn(compactDetail(detail, maxChars)) : "—";
 }
 
 function lineTaskTitle(line: ChannelProgressDraftLine, maxLineChars: number): string {
@@ -108,7 +121,10 @@ function buildPlanTasks(params: {
   lines: readonly ChannelProgressDraftLine[];
   maxLineChars?: number;
 }): SlackPlanTask[] {
-  const maxLineChars = resolveMaxLineChars(params.maxLineChars);
+  const maxLineChars = resolveMaxLineChars(
+    params.maxLineChars,
+    DEFAULT_SLACK_PROGRESS_TASK_DETAIL_MAX_CHARS,
+  );
   return params.lines.slice(-SLACK_MAX_BLOCKS).map((line, index) => ({
     type: "task_card",
     task_id: `${slugTaskIdPart(line.id ?? line.toolName ?? line.kind ?? line.label)}_${index + 1}`,
@@ -138,6 +154,9 @@ function buildSlackProgressStreamChunks(params: {
   completeInProgress?: boolean;
 }): AnyChunk[] | undefined {
   const tasks = buildPlanTasks({ lines: params.lines, maxLineChars: params.maxLineChars });
+  if (tasks.length === 0) {
+    return undefined;
+  }
   const title = resolvePlanTitle({ label: params.label, title: params.title, tasks });
   const chunks: AnyChunk[] = [
     {
@@ -160,19 +179,26 @@ export function buildSlackProgressDraftBlocks(params: {
   lines: readonly ChannelProgressDraftLine[];
   maxLineChars?: number;
 }): (Block | KnownBlock)[] | undefined {
-  const tasks = buildPlanTasks({ lines: params.lines, maxLineChars: params.maxLineChars });
-  if (tasks.length === 0) {
-    return undefined;
-  }
-  const title = resolvePlanTitle({ label: params.label, title: params.title, tasks });
-  const blocks = [
-    {
-      type: "plan",
-      title,
-      tasks,
-    } satisfies SlackPlanBlock,
-  ];
-  return blocks as (Block | KnownBlock)[];
+  const label = params.label?.trim() || params.title?.trim();
+  const maxLineChars = resolveMaxLineChars(
+    params.maxLineChars,
+    DEFAULT_SLACK_PROGRESS_DETAIL_MAX_CHARS,
+  );
+  const renderedBlocks: (Block | KnownBlock)[] = [
+    ...(label
+      ? [
+          {
+            type: "section" as const,
+            text: field(`*${escapeSlackMrkdwn(label)}*`),
+          },
+        ]
+      : []),
+    ...params.lines.map((line) => ({
+      type: "section" as const,
+      fields: [field(legacyLineTitle(line)), field(legacyLineDetail(line, maxLineChars))],
+    })),
+  ].slice(-SLACK_MAX_BLOCKS);
+  return renderedBlocks.length ? renderedBlocks : undefined;
 }
 
 export function buildSlackProgressStreamStartChunks(params: {

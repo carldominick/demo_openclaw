@@ -1345,7 +1345,7 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     );
   });
 
-  it("renders rich status-final progress drafts as a Slack plan block and finalizes once", async () => {
+  it("renders rich status-final progress drafts as legacy Slack section blocks and finalizes once", async () => {
     const draftStream = {
       ...createDraftStreamStub(),
       flush: vi.fn(noopAsync),
@@ -1374,11 +1374,21 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
       text: ["Shelling", "• tool one", "• tool two"].join("\n"),
       blocks: [
         {
-          type: "plan",
-          title: "Shelling",
-          tasks: [
-            { type: "task_card", task_id: "item_1", title: "tool one", status: "in_progress" },
-            { type: "task_card", task_id: "item_2", title: "tool two", status: "in_progress" },
+          type: "section",
+          text: { type: "mrkdwn", text: "*Shelling*" },
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
+          ],
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
           ],
         },
       ],
@@ -1392,7 +1402,7 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     expect(draftStream.clear).not.toHaveBeenCalled();
   });
 
-  it("uses the newest rich Slack progress step as the native plan title without an explicit label", async () => {
+  it("keeps unlabeled rich Slack progress drafts as legacy section blocks", async () => {
     const draftStream = {
       ...createDraftStreamStub(),
       flush: vi.fn(noopAsync),
@@ -1421,11 +1431,17 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
       text: ["Thinking", "• tool one", "• tool two"].join("\n"),
       blocks: [
         {
-          type: "plan",
-          title: "tool two",
-          tasks: [
-            { type: "task_card", task_id: "item_1", title: "tool one", status: "in_progress" },
-            { type: "task_card", task_id: "item_2", title: "tool two", status: "in_progress" },
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
+          ],
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
           ],
         },
       ],
@@ -1667,11 +1683,21 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
       text: ["Shelling", "• tool one", "• tool two"].join("\n"),
       blocks: [
         {
-          type: "plan",
-          title: "Shelling",
-          tasks: [
-            { type: "task_card", task_id: "item_1", title: "tool one", status: "in_progress" },
-            { type: "task_card", task_id: "item_2", title: "tool two", status: "in_progress" },
+          type: "section",
+          text: { type: "mrkdwn", text: "*Shelling*" },
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
+          ],
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
           ],
         },
       ],
@@ -1776,21 +1802,17 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
       text: ["• tool one", "• tool two"].join("\n"),
       blocks: [
         {
-          type: "plan",
-          title: "tool two",
-          tasks: [
-            {
-              type: "task_card",
-              task_id: "item_1",
-              title: "tool one",
-              status: "in_progress",
-            },
-            {
-              type: "task_card",
-              task_id: "item_2",
-              title: "tool two",
-              status: "in_progress",
-            },
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
+          ],
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
           ],
         },
       ],
