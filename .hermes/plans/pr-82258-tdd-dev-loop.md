@@ -186,3 +186,41 @@ Next smallest boundary:
   restore the live infra-engineer -> Baby Jules E2E path and inspect actual
   Slack API snapshots/logs. Do not add another dispatch mock unless it models a
   concrete difference from live behavior.
+
+### 2026-05-18: Live proof readiness audit
+
+Requirement slice:
+
+- Determine whether the current environment is ready to run the required
+  infra-engineer -> Baby Jules smoke before any R12 live E2E.
+
+Checks:
+
+- `git status --short --branch`: clean on `feat/slack-plan-progress-drafts`.
+- `curl -fsS --max-time 2 http://127.0.0.1:19001/healthz`: failed to connect;
+  no gateway is currently listening on `:19001`.
+- Process scan for `run-node.mjs gateway`, `openclaw.*gateway`,
+  `with-infisical-secrets`, `start-openclaw-gateway`,
+  `openclaw-slack-transient`, and `openclaw-infra-ok-smoke`: no active
+  matching gateway/E2E helper process.
+- `/tmp/openclaw-slack-transient-e2e.py`, `/tmp/openclaw-infra-ok-smoke.py`,
+  and `/tmp/start-openclaw-gateway-baby.mjs`: absent.
+- `with-infisical-secrets --tool slack -- slack-api auth-test`: resolves to
+  `jules_mercer` (`user_id=U0AQQAV8U6Q`, `bot_id=B0AQJLWE60N`), not Baby
+  Jules.
+- `with-infisical-secrets --tool openclaw-gateway -- node ...auth.test...`:
+  also resolves to `jules_mercer` (`user_id=U0AQQAV8U6Q`,
+  `bot_id=B0AQJLWE60N`), not Baby Jules.
+
+Result:
+
+- Current environment is not ready for a valid R12 live E2E.
+- Do not post another R12 Slack run using the broad `slack` or
+  `openclaw-gateway` secret sets; they currently resolve to the wrong app and
+  would produce invalid no-consumption proof.
+
+Next smallest boundary:
+
+- Recover or recreate the Baby Jules credential overlay path without printing
+  secrets. A valid smoke requires the replying identity
+  `user_id=U0ATC440TST`, `bot_id=B0ATTHHHPU2` before any transient-card E2E.
