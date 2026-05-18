@@ -60,9 +60,8 @@ import {
 import { SLACK_TEXT_LIMIT } from "../../limits.js";
 import {
   buildSlackProgressDraftBlocks,
+  buildSlackProgressPlanBlocks,
   buildSlackProgressStreamCompletionChunks,
-  buildSlackProgressStreamStartChunks,
-  buildSlackProgressStreamUpdateChunks,
 } from "../../progress-blocks.js";
 import { recordSlackThreadParticipation } from "../../sent-thread-cache.js";
 import { applyAppendOnlyStreamUpdate, resolveSlackStreamingConfig } from "../../stream-mode.js";
@@ -600,6 +599,9 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
       });
   let streamSession: SlackStreamSession | null = null;
   let nativeProgressStreamStartPromise: Promise<SlackStreamSession | null> | null = null;
+  let nativeProgressMessageTs: string | undefined;
+  let nativeProgressThreadTs: string | undefined;
+  let nativeProgressMessagePostPromise: Promise<string | undefined> | null = null;
   let streamFailed = false;
   let usedReplyThreadTs: string | undefined;
   let usedBlockReplyThreadTs: string | undefined;
@@ -772,7 +774,33 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
         await deliverNormally({
           payload: params.payload,
           kind: params.kind,
-          forcedThreadTs: streamSession?.threadTs,
+          forcedThreadTs: streamSession?.threadTs ?? nativeProgressThreadTs,
+        });
+        return;
+      }
+      if (useNativeProgressStreaming && nativeProgressMessageTs) {
+        const completionBlocks =
+          !nativeProgressCompletionSent && previewToolProgressLines.length > 0
+            ? buildSlackProgressPlanBlocks({
+                title: explicitProgressTitle,
+                lines: previewToolProgressLines,
+                completeInProgress: true,
+              })
+            : undefined;
+        if (completionBlocks?.length) {
+          await ctx.app.client.chat.update({
+            channel: message.channel,
+            ts: nativeProgressMessageTs,
+            text: "This message contains interactive elements.",
+            blocks: completionBlocks,
+          });
+          nativeProgressCompletionSent = true;
+          observedReplyDelivery = true;
+        }
+        await deliverNormally({
+          payload: params.payload,
+          kind: params.kind,
+          forcedThreadTs: nativeProgressThreadTs,
         });
         return;
       }
@@ -851,6 +879,24 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
               lines: previewToolProgressLines,
             })
           : undefined;
+      if (useNativeProgressStreaming) {
+        if (completionChunks?.length) {
+          await appendSlackStream({
+            session: streamSession,
+            chunks: completionChunks,
+          });
+          nativeProgressCompletionSent = true;
+          if (streamSession.delivered) {
+            observedReplyDelivery = true;
+          }
+        }
+        await deliverNormally({
+          payload: params.payload,
+          kind: params.kind,
+          forcedThreadTs: streamSession.threadTs,
+        });
+        return;
+      }
       await appendSlackStream({
         session: streamSession,
         text: "\n" + text,
@@ -1194,35 +1240,35 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
     if (!useNativeProgressStreaming || streamFailed || previewToolProgressLines.length === 0) {
       return;
     }
-    if (!streamSession && nativeProgressStreamStartPromise) {
+    if (!nativeProgressMessageTs && nativeProgressMessagePostPromise) {
       try {
-        await nativeProgressStreamStartPromise;
+        await nativeProgressMessagePostPromise;
       } catch {
         streamFailed = true;
         return;
       }
-      if (streamFailed || !streamSession) {
+      if (streamFailed || !nativeProgressMessageTs) {
         return;
       }
     }
-    const chunks = streamSession
-      ? buildSlackProgressStreamUpdateChunks({
+    const blocks = nativeProgressMessageTs
+      ? buildSlackProgressPlanBlocks({
           title: explicitProgressTitle,
           lines: previewToolProgressLines,
         })
-      : buildSlackProgressStreamStartChunks({
+      : buildSlackProgressPlanBlocks({
           title: explicitProgressTitle,
           lines: previewToolProgressLines,
         });
-    if (!chunks?.length) {
+    if (!blocks?.length) {
       return;
     }
-    const chunkKey = JSON.stringify(chunks);
+    const chunkKey = JSON.stringify(blocks);
     if (chunkKey === nativeProgressChunkKey) {
       return;
     }
     try {
-      if (!streamSession) {
+      if (!nativeProgressMessageTs) {
         const streamThreadTs = replyPlan.nextThreadTs();
         if (!streamThreadTs) {
           logVerbose(
@@ -1231,49 +1277,42 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
           streamFailed = true;
           return;
         }
-        const startPromise = (async () => {
-          const session = await startSlackStream({
-            client: ctx.app.client,
+        const postPromise = (async () => {
+          const result = await ctx.app.client.chat.postMessage({
             channel: message.channel,
-            threadTs: streamThreadTs,
-            chunks,
-            taskDisplayMode: "plan",
-            teamId: await resolveSlackStreamRecipientTeamId({
-              client: ctx.app.client,
-              token: ctx.botToken,
-              userId: message.user,
-              fallbackTeamId: ctx.teamId,
-            }),
-            userId: message.user,
+            thread_ts: streamThreadTs,
+            text: "This message contains interactive elements.",
+            blocks,
           });
-          streamSession = session;
-          return session;
+          if (!result.ts) {
+            throw new Error("slack-native-progress: postMessage returned no message ts");
+          }
+          nativeProgressMessageTs = result.ts;
+          nativeProgressThreadTs = streamThreadTs;
+          return result.ts;
         })();
-        nativeProgressStreamStartPromise = startPromise;
-        let startedSession: SlackStreamSession;
+        nativeProgressMessagePostPromise = postPromise;
         try {
-          startedSession = await startPromise;
+          await postPromise;
         } finally {
-          if (nativeProgressStreamStartPromise === startPromise) {
-            nativeProgressStreamStartPromise = null;
+          if (nativeProgressMessagePostPromise === postPromise) {
+            nativeProgressMessagePostPromise = null;
           }
         }
-        if (startedSession.delivered) {
-          observedReplyDelivery = true;
-        }
+        observedReplyDelivery = true;
         nativeProgressChunkKey = chunkKey;
         usedReplyThreadTs ??= streamThreadTs;
         rememberDeliveredThreadTs("block", streamThreadTs);
         replyPlan.markSent();
         return;
       }
-      await appendSlackStream({
-        session: streamSession,
-        chunks,
+      await ctx.app.client.chat.update({
+        channel: message.channel,
+        ts: nativeProgressMessageTs,
+        text: "This message contains interactive elements.",
+        blocks,
       });
-      if (streamSession.delivered) {
-        observedReplyDelivery = true;
-      }
+      observedReplyDelivery = true;
       nativeProgressChunkKey = chunkKey;
     } catch (err) {
       runtime.error?.(

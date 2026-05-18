@@ -442,3 +442,78 @@ Next smallest boundary:
   `tool.call` exists in trajectory while the Slack thread reply exists with no
   blocks; determine why the running task payload is not applied to that live
   Slack message until finalization.
+
+### 2026-05-18: R12 native plan-message path passes live
+
+Requirement slice:
+
+- Make the first running tool progress line Slack-visible as a native task card
+  before finalization.
+
+Diagnostic boundary:
+
+- Direct Slack API probe
+  `/tmp/openclaw-DIRECT-R12-20260518T134212Z-direct-native-stream.json` showed
+  `chat.startStream` + `chat.appendStream` native chunks are not visible in
+  `conversations.replies` before `chat.stopStream`.
+- Direct Slack API probe
+  `/tmp/openclaw-DIRECT-BLOCK-20260518T134254Z-direct-plan-block.json` showed
+  `chat.postMessage` with a native `plan` block is visible as
+  `in_progress` before finalization, and `chat.update` can mark it
+  `complete`.
+
+Implementation:
+
+- Added `buildSlackProgressPlanBlocks(...)` to render native Slack `plan`
+  blocks from the same progress lines used by the chunk renderer.
+- Changed Slack native progress dispatch to post one native `plan` message on
+  first running progress and update that message as progress changes.
+- Final assistant text is delivered as a normal thread reply, separate from the
+  native plan message.
+- Added an in-flight post guard so concurrent progress updates do not create
+  duplicate native plan messages.
+
+Local proof:
+
+- RED:
+  `node scripts/run-vitest.mjs extensions/slack/src/monitor/message-handler/dispatch.preview-fallback.test.ts -t "starts native Slack progress on a single tool item before final text"` initially failed because no separate final reply was sent for native progress.
+- GREEN:
+  `node scripts/run-vitest.mjs extensions/slack/src/monitor/message-handler/dispatch.preview-fallback.test.ts -t "starts native Slack progress on a single tool item before final text"` passed, 1 test.
+- Related shard:
+  `node scripts/run-vitest.mjs extensions/slack/src/monitor/message-handler/dispatch.preview-fallback.test.ts -t "native Slack progress"` passed, 5 tests.
+- Renderer + dispatch shard after cleanup:
+  `node scripts/run-vitest.mjs extensions/slack/src/progress-blocks.test.ts extensions/slack/src/monitor/message-handler/dispatch.preview-fallback.test.ts -t "native Slack progress"` passed, 16 tests, 46 skipped.
+
+Live proof:
+
+- Gateway: Baby Jules source-run gateway restarted from the PR worktree and
+  `/healthz` returned `{"ok":true,"status":"live"}`.
+- R12 marker: `SEQ26-R12-PLANBLOCK-20260518T141031Z`.
+- Thread:
+  `https://4okworkspace.slack.com/archives/C0ASNARACMT/p1779113433412619`.
+- Artifact:
+  `/tmp/openclaw-SEQ26-R12-PLANBLOCK-20260518T141031Z-slack-transient-e2e.json`.
+- Result: `pass=true`, `pre_final_native_task_visible=true`.
+- First passing pre-final Slack snapshot:
+  `2026-05-18T14:10:57.425891Z`, Baby Jules message
+  `1779113455.910849`, native `plan` block with task `bash_1` status
+  `in_progress`.
+- Later manual Slack readback showed the same native `plan` task updated to
+  `complete` and the final text reply
+  `FINAL-SEQ26-R12-PLANBLOCK-20260518T141031Z`.
+- Source trajectory:
+  `/home/simon/.openclaw-4ok-source-dev/agents/main/sessions/48b45721-9143-4962-9f5f-6ba2596938de-topic-1779113433.412619.trajectory.jsonl`.
+  It contains matching marker-scoped tool calls/results, but this run produced
+  three calls/results, so it is not accepted by the strict two-call
+  `slack-trajectory-proof` helper.
+
+Result:
+
+- R12 is passing for Slack API acceptance: a native task card is visible
+  pre-final in `in_progress` state.
+
+Next smallest boundary:
+
+- Clean up the slice and commit only the coherent R12 plan-message path plus
+  tracker update. Then start the next TDD slice for the remaining final text /
+  final native task correctness issues separately.

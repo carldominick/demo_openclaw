@@ -21,6 +21,17 @@ type SlackPlanTask = {
   status: SlackPlanTaskStatus;
 };
 
+type SlackNativePlanBlock = {
+  type: "plan";
+  block_id: string;
+  title: string;
+  tasks: Array<{
+    task_id: string;
+    title: string;
+    status: SlackPlanTaskStatus;
+  }>;
+};
+
 function field(text: string) {
   return {
     type: "mrkdwn" as const,
@@ -179,6 +190,31 @@ function buildSlackProgressStreamChunks(params: {
     })),
   ];
   return chunks;
+}
+
+export function buildSlackProgressPlanBlocks(params: {
+  label?: string;
+  title?: string;
+  lines: readonly ChannelProgressDraftLine[];
+  maxLineChars?: number;
+  completeInProgress?: boolean;
+}): (Block | KnownBlock)[] | undefined {
+  const tasks = buildPlanTasks({ lines: params.lines, maxLineChars: params.maxLineChars });
+  if (tasks.length === 0) {
+    return undefined;
+  }
+  const title = resolvePlanTitle({ label: params.label, title: params.title, tasks });
+  const block: SlackNativePlanBlock = {
+    type: "plan",
+    block_id: "plan-id",
+    title,
+    tasks: tasks.map((task) => ({
+      task_id: task.task_id,
+      title: task.title,
+      status: params.completeInProgress && task.status === "in_progress" ? "complete" : task.status,
+    })),
+  };
+  return [block as unknown as Block | KnownBlock];
 }
 
 export function buildSlackProgressDraftBlocks(params: {

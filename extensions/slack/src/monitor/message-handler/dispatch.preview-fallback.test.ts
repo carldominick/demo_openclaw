@@ -8,6 +8,7 @@ const createSlackDraftStreamMock = vi.fn();
 const deliverRepliesMock = vi.fn(async () => {});
 const finalizeSlackPreviewEditMock = vi.fn(async () => {});
 const postMessageMock = vi.fn(async () => ({ ok: true, ts: "171234.999" }));
+const chatUpdateMock = vi.fn(async () => ({ ok: true, ts: "171234.999" }));
 const recordInboundSessionMock = vi.fn(async () => undefined);
 const updateLastRouteMock = vi.fn(async () => {});
 const appendSlackStreamMock = vi.fn(async () => {});
@@ -259,7 +260,7 @@ function createPreparedSlackMessage(params?: {
       cfg: params?.cfg ?? {},
       runtime: {},
       botToken: "xoxb-test",
-      app: { client: { chat: { postMessage: postMessageMock } } },
+      app: { client: { chat: { postMessage: postMessageMock, update: chatUpdateMock } } },
       teamId: "T1",
       botUserId: "U_OPENCLAW",
       botId: "B_OPENCLAW",
@@ -869,6 +870,7 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     deliverRepliesMock.mockReset();
     finalizeSlackPreviewEditMock.mockReset();
     postMessageMock.mockClear();
+    chatUpdateMock.mockClear();
     recordInboundSessionMock.mockReset();
     updateLastRouteMock.mockReset();
     appendSlackStreamMock.mockReset();
@@ -1502,7 +1504,8 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
       ],
     });
     expect(finalizeSlackPreviewEditMock).toHaveBeenCalledTimes(1);
-    expect(deliverRepliesMock).not.toHaveBeenCalled();
+    expect(deliverRepliesMock).toHaveBeenCalledTimes(1);
+    expectDeliverReplyCall(0, FINAL_REPLY_TEXT);
   });
 
   it("mandatory E2E: streams native Slack progress with the newest meaningful plan title when no explicit label exists", async () => {
@@ -1523,48 +1526,59 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     );
 
     expect(createSlackDraftStreamMock).not.toHaveBeenCalled();
-    expect(startSlackStreamMock).toHaveBeenCalledTimes(1);
-    expectMockCallArgFields(startSlackStreamMock, 0, "Slack native progress stream start", {
+    expect(startSlackStreamMock).not.toHaveBeenCalled();
+    expect(postMessageMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(postMessageMock, 0, "Slack native progress post", {
       channel: "C123",
-      threadTs: THREAD_TS,
-      taskDisplayMode: "plan",
+      thread_ts: THREAD_TS,
     });
     expect(
-      requireRecord(requireMockCall(startSlackStreamMock, 0, "stream start")[0], "stream start")
-        .chunks,
+      requireRecord(requireMockCall(postMessageMock, 0, "progress post")[0], "progress post")
+        .blocks,
     ).toEqual([
-      { type: "plan_update", title: "tool one" },
-      { type: "task_update", id: "item_1", title: "tool one", status: "in_progress" },
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "tool one",
+        tasks: [{ task_id: "item_1", title: "tool one", status: "in_progress" }],
+      },
+    ]);
+    expect(chatUpdateMock).toHaveBeenCalledTimes(3);
+    expect(
+      requireRecord(requireMockCall(chatUpdateMock, 0, "progress update")[0], "progress update")
+        .blocks,
+    ).toEqual([
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "tool two",
+        tasks: [
+          { task_id: "item_1", title: "tool one", status: "in_progress" },
+          { task_id: "item_2", title: "tool two", status: "in_progress" },
+        ],
+      },
     ]);
     expect(
-      requireRecord(requireMockCall(appendSlackStreamMock, 0, "stream append")[0], "stream append")
-        .chunks,
+      requireRecord(
+        requireMockCall(chatUpdateMock, 2, "final progress update")[0],
+        "progress update",
+      ).blocks,
     ).toEqual([
-      { type: "plan_update", title: "tool two" },
-      { type: "task_update", id: "item_1", title: "tool one", status: "in_progress" },
-      { type: "task_update", id: "item_2", title: "tool two", status: "in_progress" },
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "tool three",
+        tasks: [
+          { task_id: "item_1", title: "tool one", status: "complete" },
+          { task_id: "item_2", title: "tool two", status: "complete" },
+          { task_id: "item_3", title: "tool three", status: "complete" },
+        ],
+      },
     ]);
-    expect(
-      requireRecord(requireMockCall(appendSlackStreamMock, 1, "stream append")[0], "stream append")
-        .chunks,
-    ).toEqual([
-      { type: "plan_update", title: "tool three" },
-      { type: "task_update", id: "item_1", title: "tool one", status: "in_progress" },
-      { type: "task_update", id: "item_2", title: "tool two", status: "in_progress" },
-      { type: "task_update", id: "item_3", title: "tool three", status: "in_progress" },
-    ]);
-    expectMockCallArgFields(appendSlackStreamMock, 2, "final stream append", {
-      text: `\n${FINAL_REPLY_TEXT}`,
-      chunks: [
-        { type: "plan_update", title: "tool three" },
-        { type: "task_update", id: "item_1", title: "tool one", status: "complete" },
-        { type: "task_update", id: "item_2", title: "tool two", status: "complete" },
-        { type: "task_update", id: "item_3", title: "tool three", status: "complete" },
-      ],
-    });
-    expect(stopSlackStreamMock).toHaveBeenCalledTimes(1);
-    expectMockCallArgFields(stopSlackStreamMock, 0, "stream stop", { chunks: undefined });
-    expect(deliverRepliesMock).not.toHaveBeenCalled();
+    expect(appendSlackStreamMock).not.toHaveBeenCalled();
+    expect(stopSlackStreamMock).not.toHaveBeenCalled();
+    expect(deliverRepliesMock).toHaveBeenCalledTimes(1);
+    expectDeliverReplyCall(0, FINAL_REPLY_TEXT);
   });
 
   it("starts native Slack progress on a single tool item before final text and completes it once", async () => {
@@ -1581,28 +1595,40 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     );
 
     expect(createSlackDraftStreamMock).not.toHaveBeenCalled();
-    expect(startSlackStreamMock).toHaveBeenCalledTimes(1);
-    expect(
-      requireRecord(requireMockCall(startSlackStreamMock, 0, "stream start")[0], "stream start")
-        .chunks,
-    ).toEqual([
-      { type: "plan_update", title: "slow tool" },
-      { type: "task_update", id: "item_1", title: "slow tool", status: "in_progress" },
-    ]);
-    expect(appendSlackStreamMock).toHaveBeenCalledTimes(1);
-    expectMockCallArgFields(appendSlackStreamMock, 0, "final stream append", {
-      text: `\n${FINAL_REPLY_TEXT}`,
-      chunks: [
-        { type: "plan_update", title: "slow tool" },
-        { type: "task_update", id: "item_1", title: "slow tool", status: "complete" },
+    expect(startSlackStreamMock).not.toHaveBeenCalled();
+    expect(postMessageMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(postMessageMock, 0, "native progress post", {
+      channel: "C123",
+      thread_ts: THREAD_TS,
+      blocks: [
+        {
+          type: "plan",
+          block_id: "plan-id",
+          title: "slow tool",
+          tasks: [{ task_id: "item_1", title: "slow tool", status: "in_progress" }],
+        },
       ],
     });
-    expect(startSlackStreamMock.mock.invocationCallOrder[0]).toBeLessThan(
-      appendSlackStreamMock.mock.invocationCallOrder[0] ?? 0,
+    expect(chatUpdateMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(chatUpdateMock, 0, "native progress update", {
+      channel: "C123",
+      ts: "171234.999",
+      blocks: [
+        {
+          type: "plan",
+          block_id: "plan-id",
+          title: "slow tool",
+          tasks: [{ task_id: "item_1", title: "slow tool", status: "complete" }],
+        },
+      ],
+    });
+    expect(postMessageMock.mock.invocationCallOrder[0]).toBeLessThan(
+      chatUpdateMock.mock.invocationCallOrder[0] ?? 0,
     );
-    expect(stopSlackStreamMock).toHaveBeenCalledTimes(1);
-    expectMockCallArgFields(stopSlackStreamMock, 0, "stream stop", { chunks: undefined });
-    expect(deliverRepliesMock).not.toHaveBeenCalled();
+    expect(appendSlackStreamMock).not.toHaveBeenCalled();
+    expect(stopSlackStreamMock).not.toHaveBeenCalled();
+    expect(deliverRepliesMock).toHaveBeenCalledTimes(1);
+    expectDeliverReplyCall(0, FINAL_REPLY_TEXT);
   });
 
   it("starts native Slack progress from the first running tool callback before final text", async () => {
@@ -1627,33 +1653,54 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     );
 
     expect(createSlackDraftStreamMock).not.toHaveBeenCalled();
-    expect(startSlackStreamMock).toHaveBeenCalledTimes(1);
-    expectMockCallArgFields(startSlackStreamMock, 0, "Slack native progress stream start", {
+    expect(startSlackStreamMock).not.toHaveBeenCalled();
+    expect(postMessageMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(postMessageMock, 0, "Slack native progress post", {
       channel: "C123",
-      threadTs: THREAD_TS,
-      taskDisplayMode: "plan",
+      thread_ts: THREAD_TS,
     });
     expect(
-      requireRecord(requireMockCall(startSlackStreamMock, 0, "stream start")[0], "stream start")
-        .chunks,
+      requireRecord(requireMockCall(postMessageMock, 0, "progress post")[0], "progress post")
+        .blocks,
     ).toEqual([
-      { type: "plan_update", title: "bash" },
       {
-        type: "task_update",
-        id: expect.stringMatching(/^exec_call_1_[a-f0-9]{8}$/),
+        type: "plan",
+        block_id: "plan-id",
         title: "bash",
-        status: "in_progress",
+        tasks: [
+          {
+            task_id: expect.stringMatching(/^exec_call_1_[a-f0-9]{8}$/),
+            title: "bash",
+            status: "in_progress",
+          },
+        ],
       },
     ]);
-    expectMockCallArgFields(appendSlackStreamMock, 0, "final stream append", {
-      text: `\n${FINAL_REPLY_TEXT}`,
+    expectMockCallArgFields(chatUpdateMock, 0, "final native progress update", {
+      blocks: [
+        {
+          type: "plan",
+          block_id: "plan-id",
+          title: "bash",
+          tasks: [
+            {
+              task_id: expect.stringMatching(/^exec_call_1_[a-f0-9]{8}$/),
+              title: "bash",
+              status: "complete",
+            },
+          ],
+        },
+      ],
     });
-    expect(startSlackStreamMock.mock.invocationCallOrder[0]).toBeLessThan(
-      appendSlackStreamMock.mock.invocationCallOrder[0] ?? 0,
+    expect(postMessageMock.mock.invocationCallOrder[0]).toBeLessThan(
+      chatUpdateMock.mock.invocationCallOrder[0] ?? 0,
     );
+    expect(appendSlackStreamMock).not.toHaveBeenCalled();
+    expect(deliverRepliesMock).toHaveBeenCalledTimes(1);
+    expectDeliverReplyCall(0, FINAL_REPLY_TEXT);
   });
 
-  it("reuses an in-flight native Slack progress stream start for concurrent progress updates", async () => {
+  it("coalesces concurrent native Slack progress updates into one visible plan message", async () => {
     mockedNativeStreaming = true;
     mockedSlackStreamingMode = "progress";
     mockedSlackDraftMode = "status_final";
@@ -1661,51 +1708,44 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     mockedReplyOptionEvents = [
       { kind: "concurrent_items", progressTexts: ["tool one", "tool two", "tool three"] },
     ];
-    const session = {
-      channel: "C123",
-      threadTs: THREAD_TS,
-      stopped: false,
-      delivered: true,
-      pendingText: "",
-    };
-    const start = createDeferred<typeof session>();
-    startSlackStreamMock.mockReturnValueOnce(start.promise);
-
-    const dispatchPromise = dispatchPreparedSlackMessage(
+    await dispatchPreparedSlackMessage(
       createPreparedSlackMessage({
         accountConfig: { streaming: { mode: "progress", progress: { render: "rich" } } },
       }),
     );
 
-    for (let i = 0; i < 10 && startSlackStreamMock.mock.calls.length === 0; i += 1) {
-      await Promise.resolve();
-    }
-    const startCallCountBeforeResolve = startSlackStreamMock.mock.calls.length;
+    expect(startSlackStreamMock).not.toHaveBeenCalled();
     expect(appendSlackStreamMock).not.toHaveBeenCalled();
-
-    start.resolve(session);
-    await dispatchPromise;
-
-    expect(startCallCountBeforeResolve).toBe(1);
-    expect(startSlackStreamMock).toHaveBeenCalledTimes(1);
+    expect(postMessageMock).toHaveBeenCalledTimes(1);
     expect(
-      requireRecord(requireMockCall(startSlackStreamMock, 0, "stream start")[0], "stream start")
-        .chunks,
+      requireRecord(requireMockCall(postMessageMock, 0, "progress post")[0], "progress post")
+        .blocks,
     ).toEqual([
-      { type: "plan_update", title: "tool one" },
-      { type: "task_update", id: "item_1", title: "tool one", status: "in_progress" },
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "tool one",
+        tasks: [{ task_id: "item_1", title: "tool one", status: "in_progress" }],
+      },
     ]);
+    expect(chatUpdateMock).toHaveBeenCalledTimes(2);
     expect(
-      requireRecord(requireMockCall(appendSlackStreamMock, 0, "stream append")[0], "stream append")
-        .chunks,
+      requireRecord(requireMockCall(chatUpdateMock, 1, "progress update")[0], "progress update")
+        .blocks,
     ).toEqual([
-      { type: "plan_update", title: "tool three" },
-      { type: "task_update", id: "item_1", title: "tool one", status: "in_progress" },
-      { type: "task_update", id: "item_2", title: "tool two", status: "in_progress" },
-      { type: "task_update", id: "item_3", title: "tool three", status: "in_progress" },
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "tool three",
+        tasks: [
+          { task_id: "item_1", title: "tool one", status: "in_progress" },
+          { task_id: "item_2", title: "tool two", status: "in_progress" },
+          { task_id: "item_3", title: "tool three", status: "in_progress" },
+        ],
+      },
     ]);
     expect(deliverRepliesMock).not.toHaveBeenCalled();
-    expect(stopSlackStreamMock).toHaveBeenCalledTimes(1);
+    expect(stopSlackStreamMock).not.toHaveBeenCalled();
   });
 
   it("mandatory E2E: preserves an explicit configured native Slack progress plan title", async () => {
@@ -1728,31 +1768,40 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     );
 
     expect(createSlackDraftStreamMock).not.toHaveBeenCalled();
+    expect(startSlackStreamMock).not.toHaveBeenCalled();
+    expect(postMessageMock).toHaveBeenCalledTimes(1);
     expect(
-      requireRecord(requireMockCall(startSlackStreamMock, 0, "stream start")[0], "stream start")
-        .chunks,
+      requireRecord(requireMockCall(postMessageMock, 0, "progress post")[0], "progress post")
+        .blocks,
     ).toEqual([
-      { type: "plan_update", title: "Shelling" },
-      { type: "task_update", id: "item_1", title: "tool one", status: "in_progress" },
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "Shelling",
+        tasks: [{ task_id: "item_1", title: "tool one", status: "in_progress" }],
+      },
     ]);
+    expect(chatUpdateMock).toHaveBeenCalledTimes(3);
     expect(
-      requireRecord(requireMockCall(appendSlackStreamMock, 0, "stream append")[0], "stream append")
-        .chunks,
+      requireRecord(
+        requireMockCall(chatUpdateMock, 2, "final progress update")[0],
+        "progress update",
+      ).blocks,
     ).toEqual([
-      { type: "plan_update", title: "Shelling" },
-      { type: "task_update", id: "item_1", title: "tool one", status: "in_progress" },
-      { type: "task_update", id: "item_2", title: "tool two", status: "in_progress" },
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "Shelling",
+        tasks: [
+          { task_id: "item_1", title: "tool one", status: "complete" },
+          { task_id: "item_2", title: "tool two", status: "complete" },
+          { task_id: "item_3", title: "tool three", status: "complete" },
+        ],
+      },
     ]);
-    expect(
-      requireRecord(requireMockCall(appendSlackStreamMock, 1, "stream append")[0], "stream append")
-        .chunks,
-    ).toEqual([
-      { type: "plan_update", title: "Shelling" },
-      { type: "task_update", id: "item_1", title: "tool one", status: "in_progress" },
-      { type: "task_update", id: "item_2", title: "tool two", status: "in_progress" },
-      { type: "task_update", id: "item_3", title: "tool three", status: "in_progress" },
-    ]);
-    expect(deliverRepliesMock).not.toHaveBeenCalled();
+    expect(appendSlackStreamMock).not.toHaveBeenCalled();
+    expect(deliverRepliesMock).toHaveBeenCalledTimes(1);
+    expectDeliverReplyCall(0, FINAL_REPLY_TEXT);
   });
 
   it("preserves the last rich Slack progress lines after a draft boundary status update", async () => {
