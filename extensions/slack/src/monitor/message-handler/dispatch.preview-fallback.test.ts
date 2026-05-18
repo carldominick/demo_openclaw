@@ -1700,6 +1700,50 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     expectDeliverReplyCall(0, FINAL_REPLY_TEXT);
   });
 
+  it("marks native Slack progress tasks as error when final text is an error", async () => {
+    mockedNativeStreaming = true;
+    mockedSlackStreamingMode = "progress";
+    mockedSlackDraftMode = "status_final";
+    mockedDispatchSequence = [{ kind: "final", payload: { text: "tool failed", isError: true } }];
+    mockedReplyOptionEvents = [{ kind: "item", progressText: "failing tool" }];
+
+    await dispatchPreparedSlackMessage(
+      createPreparedSlackMessage({
+        accountConfig: { streaming: { mode: "progress", progress: { render: "rich" } } },
+      }),
+    );
+
+    expect(postMessageMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(postMessageMock, 0, "native progress post", {
+      blocks: [
+        {
+          type: "plan",
+          block_id: "plan-id",
+          title: "failing tool",
+          tasks: [{ task_id: "item_1", title: "failing tool", status: "in_progress" }],
+        },
+      ],
+    });
+    expect(chatUpdateMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(chatUpdateMock, 0, "final native progress update", {
+      blocks: [
+        {
+          type: "plan",
+          block_id: "plan-id",
+          title: "failing tool",
+          tasks: [{ task_id: "item_1", title: "failing tool", status: "error" }],
+        },
+      ],
+    });
+    expect(deliverRepliesMock).toHaveBeenCalledTimes(1);
+    const deliverParams = requireRecord(
+      requireMockCall(deliverRepliesMock, 0, "deliver replies")[0],
+      "deliver replies params",
+    );
+    expectRecordFields(deliverParams, { replyThreadTs: THREAD_TS });
+    expect(deliverParams.replies).toEqual([{ text: "tool failed", isError: true }]);
+  });
+
   it("completes a native Slack progress plan even when no final text is sent", async () => {
     mockedNativeStreaming = true;
     mockedSlackStreamingMode = "progress";

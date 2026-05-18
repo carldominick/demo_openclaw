@@ -561,3 +561,54 @@ Next smallest boundary:
 - Inspect whether any remaining PR requirement is still uncovered, especially
   final command-output text and error-status mapping, before choosing the next
   TDD slice.
+
+### 2026-05-18: Error finals mark native progress tasks error
+
+Requirement slice:
+
+- If native Slack progress has posted a plan message and the final assistant
+  payload is an error, finalize any still-running native progress tasks as
+  `error`, not `complete`.
+
+Local proof boundary:
+
+- `dispatchPreparedSlackMessage` native progress integration harness.
+- Simulated one running progress item followed by a final reply payload with
+  `isError: true`.
+- Asserted the first native plan `postMessage` showed the task as
+  `in_progress`.
+- Asserted the final native plan `chat.update` showed the task as `error`.
+- Asserted the error final reply was still delivered with `isError: true`.
+
+Result:
+
+- RED:
+  `node scripts/run-vitest.mjs extensions/slack/src/monitor/message-handler/dispatch.preview-fallback.test.ts -t "marks native Slack progress tasks as error"` failed because the final native plan update marked the task `complete`.
+- GREEN:
+  the same focused command passed, 1 test, 43 skipped.
+- Related shard:
+  `node scripts/run-vitest.mjs extensions/slack/src/monitor/message-handler/dispatch.preview-fallback.test.ts -t "native Slack progress"` passed, 6 tests, 38 skipped.
+- Renderer helper shard:
+  `node scripts/run-vitest.mjs extensions/slack/src/progress-blocks.test.ts` passed, 19 tests.
+
+Implementation:
+
+- Added an explicit final in-progress status option for native Slack progress
+  plan/block rendering.
+- `dispatch.ts` now maps final error payloads to `error` for still-running
+  native progress tasks and successful finals to `complete`.
+- Finalization without a final text still completes tasks unless dispatch
+  itself errored.
+
+Live proof:
+
+- Not run yet for this slice. This changes final error status mapping on an
+  already-posted native plan message. Run a fresh infra-engineer -> Baby Jules
+  smoke plus one marker-scoped error E2E before claiming live Slack-visible
+  error-status behavior.
+
+Next smallest boundary:
+
+- Run `git diff --check`, commit this coherent local slice, then decide whether
+  to spend the live error E2E immediately or first handle tracker redaction
+  and stale PR proof text.

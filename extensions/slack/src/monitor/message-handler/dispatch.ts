@@ -784,7 +784,7 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
             ? buildSlackProgressPlanBlocks({
                 title: explicitProgressTitle,
                 lines: previewToolProgressLines,
-                completeInProgress: true,
+                finalInProgressStatus: params.payload.isError ? "error" : "complete",
               })
             : undefined;
         if (completionBlocks?.length) {
@@ -1646,7 +1646,7 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
       const completionBlocks = buildSlackProgressPlanBlocks({
         title: explicitProgressTitle,
         lines: previewToolProgressLines,
-        completeInProgress: true,
+        finalInProgressStatus: dispatchError ? "error" : "complete",
       });
       if (completionBlocks?.length) {
         await ctx.app.client.chat.update({

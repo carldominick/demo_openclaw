@@ -171,6 +171,7 @@ function buildSlackProgressStreamChunks(params: {
   lines: readonly ChannelProgressDraftLine[];
   maxLineChars?: number;
   completeInProgress?: boolean;
+  finalInProgressStatus?: SlackPlanTaskStatus;
 }): AnyChunk[] | undefined {
   const tasks = buildPlanTasks({ lines: params.lines, maxLineChars: params.maxLineChars });
   if (tasks.length === 0) {
@@ -186,7 +187,10 @@ function buildSlackProgressStreamChunks(params: {
       type: "task_update" as const,
       id: task.task_id,
       title: task.title,
-      status: params.completeInProgress && task.status === "in_progress" ? "complete" : task.status,
+      status:
+        task.status === "in_progress"
+          ? (params.finalInProgressStatus ?? (params.completeInProgress ? "complete" : task.status))
+          : task.status,
     })),
   ];
   return chunks;
@@ -198,6 +202,7 @@ export function buildSlackProgressPlanBlocks(params: {
   lines: readonly ChannelProgressDraftLine[];
   maxLineChars?: number;
   completeInProgress?: boolean;
+  finalInProgressStatus?: SlackPlanTaskStatus;
 }): (Block | KnownBlock)[] | undefined {
   const tasks = buildPlanTasks({ lines: params.lines, maxLineChars: params.maxLineChars });
   if (tasks.length === 0) {
@@ -211,7 +216,10 @@ export function buildSlackProgressPlanBlocks(params: {
     tasks: tasks.map((task) => ({
       task_id: task.task_id,
       title: task.title,
-      status: params.completeInProgress && task.status === "in_progress" ? "complete" : task.status,
+      status:
+        task.status === "in_progress"
+          ? (params.finalInProgressStatus ?? (params.completeInProgress ? "complete" : task.status))
+          : task.status,
     })),
   };
   return [block as unknown as Block | KnownBlock];
