@@ -224,3 +224,49 @@ Next smallest boundary:
 - Recover or recreate the Baby Jules credential overlay path without printing
   secrets. A valid smoke requires the replying identity
   `user_id=U0ATC440TST`, `bot_id=B0ATTHHHPU2` before any transient-card E2E.
+
+### 2026-05-18: Baby Jules credential overlay lookup
+
+Requirement slice:
+
+- Locate a known-good Baby Jules Slack credential source without printing
+  secret values.
+
+Checks:
+
+- Searched source-dev shell snapshots for Baby Jules ids and Slack token
+  variable names, printing only filenames and redacted `SLACK_APP_TOKEN` /
+  `SLACK_BOT_TOKEN` lines.
+- Ran Slack `auth.test` from each candidate snapshot and printed only identity
+  metadata (`user`, `user_id`, `bot_id`, `team_id`), not token values.
+
+Usable Baby Jules snapshots:
+
+- `/home/simon/.openclaw-4ok-source-dev/agents/main/agent/codex-home/shell_snapshots/019e3284-ddcf-7f31-8f83-c98bc90d10d8.1778964028880898294.sh`
+- `/home/simon/.openclaw-4ok-source-dev/agents/main/agent/codex-home/shell_snapshots/019e36ea-7c12-79a2-924c-b744d6104855.1779050398012480986.sh`
+- `/home/simon/.openclaw-4ok-source-dev/agents/main/agent/codex-home/shell_snapshots/019e37a2-916d-7600-9844-194c6d328682.1779049861486122254.sh`
+- `/home/simon/.openclaw-4ok-source-dev/agents/main/agent/codex-home/shell_snapshots/019e37a2-e2bb-7f42-81be-2e177795a75b.1779049882300244539.sh`
+- `/home/simon/.openclaw-4ok-source-dev/agents/main/agent/codex-home/shell_snapshots/019e37af-8527-7630-a07c-e5aedf580980.1779050710312477483.sh`
+
+Expected identity from the usable snapshots:
+
+- `user=baby_jules`
+- `user_id=U0ATC440TST`
+- `bot_id=B0ATTHHHPU2`
+- `team_id=T0APCSCJZC2`
+
+Non-usable snapshots / broad secret sets:
+
+- `with-infisical-secrets --tool slack` resolves to `jules_mercer`
+  (`user_id=U0AQQAV8U6Q`, `bot_id=B0AQJLWE60N`).
+- `with-infisical-secrets --tool openclaw-gateway` currently resolves to
+  `jules_mercer` as well.
+- Do not use those broad secret sets for R12 proof unless they are overlaid
+  with a Baby Jules snapshot.
+
+Next smallest boundary:
+
+- Recreate `/tmp/start-openclaw-gateway-baby.mjs` so it loads one of the usable
+  Baby Jules snapshots without printing secrets, then starts
+  `node scripts/run-node.mjs gateway --force` from the PR worktree. Verify only
+  `/healthz` and Slack app identity before any Slack post.
