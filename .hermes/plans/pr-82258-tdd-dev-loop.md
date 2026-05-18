@@ -86,6 +86,63 @@ card in `running`, `in_progress`, or `pending` state is enough to prove the
 requirement moved from failing to passing. Keep the full polling timeline
 anyway.
 
+## Artifact Map
+
+Durable repo-local proof helpers:
+
+- `scripts/slack-trajectory-proof.mjs`
+  - Validates marker-scoped source-run trajectory JSONL for tool lifecycle
+    proof.
+  - Exports `analyzeSlackTrajectoryToolLifecycle(jsonl, options)` and
+    `validateSlackTrajectoryToolLifecycle(jsonl, options)`.
+  - Checks exactly two distinct `tool.call` ids and exactly two matching
+    `tool.result` ids.
+  - Supports ids from `id`, `itemId`, `toolCallId`, `callId`,
+    `data.toolCallId`, and `data.message.toolCallId`.
+  - Parses nested `model.completed.data.messagesSnapshot`.
+
+- `test/scripts/slack-trajectory-proof.test.ts`
+  - Rejects marker windows with no tool lifecycle events.
+  - Accepts two matching tool calls/results.
+  - Rejects nested model snapshots with extra repeated tool calls.
+  - Accepts exported trajectory events where ids live under `data` or
+    `data.message`.
+
+Existing repo test coverage added by this PR:
+
+- `src/plugin-sdk/channel-streaming.test.ts`
+  - Command-output lines keyed by `itemId`.
+- `extensions/slack/src/progress-blocks.test.ts`
+  - Repeated same-name native plan regression.
+  - Normalized id collision regression for `exec-A` / `exec_A`.
+- `extensions/slack/src/monitor/message-handler/dispatch.streaming.test.ts`
+  - Dispatch propagation coverage for `payload.toolCallId` / `payload.itemId`.
+
+Ephemeral live helpers that are not currently present:
+
+- `/tmp/openclaw-slack-transient-e2e.py`
+  - Sends infra-engineer -> Baby Jules R12 prompt.
+  - Polls Slack thread snapshots.
+  - Writes `/tmp/openclaw-${MARKER}-slack-transient-e2e.json`.
+  - Artifact should include marker, thread URL, sender identity, polling
+    snapshots, final reply status, native plan/task evidence, and source
+    trajectory result/path when available.
+
+- `/tmp/openclaw-infra-ok-smoke.py`
+  - Sends the cheap pre-E2E ingestion smoke in `C0ASNARACMT`.
+  - Passes only when Baby Jules replies in-thread with exact `OK-<marker>`.
+
+- `/tmp/start-openclaw-gateway-baby.mjs`
+  - Launches the source-run gateway from the PR worktree while overlaying Baby
+    Jules Slack app credentials.
+  - Broad runtime Slack credentials can resolve to the wrong app and produce
+    invalid no-consumption E2Es.
+
+Do not recreate these discarded speculative R12 test shapes as-is:
+
+- `keeps the draft stream active beside native progress streaming`
+- `refreshes native progress from non-final preview lines`
+
 ## Goal Prompt
 
 Iteratively resolve PR 82258 using tiny TDD slices. For each slice, pick the
