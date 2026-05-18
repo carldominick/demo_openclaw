@@ -531,9 +531,6 @@ async function runHooksModelHealth(ctx: DoctorHealthFlowContext): Promise<void> 
 }
 
 async function runSystemdLingerHealth(ctx: DoctorHealthFlowContext): Promise<void> {
-  if (ctx.prompter.shouldRepair) {
-    return;
-  }
   if (
     ctx.options.nonInteractive === true ||
     process.platform !== "linux" ||

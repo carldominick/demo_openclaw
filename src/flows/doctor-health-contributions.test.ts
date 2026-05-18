@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   logConfigUpdated: vi.fn(),
   shortenHomePath: vi.fn((p: string) => p),
   formatCliCommand: vi.fn((cmd: string) => cmd),
+  resolveGatewayService: vi.fn(),
+  ensureSystemdUserLingerInteractive: vi.fn(),
 }));
 
 vi.mock("../commands/doctor/shared/release-configured-plugin-installs.js", () => ({
@@ -54,6 +56,16 @@ vi.mock("../utils.js", () => ({
 
 vi.mock("../cli/command-format.js", () => ({
   formatCliCommand: mocks.formatCliCommand,
+}));
+
+vi.mock("../daemon/service.js", () => ({
+  resolveGatewayService: mocks.resolveGatewayService,
+}));
+
+vi.mock("../commands/systemd-linger.js", () => ({
+  SYSTEMD_GATEWAY_LINGER_REASON:
+    "Gateway runs as a systemd user service. Without lingering, systemd stops the user session on logout/idle and kills the Gateway.",
+  ensureSystemdUserLingerInteractive: mocks.ensureSystemdUserLingerInteractive,
 }));
 
 function requireDoctorContribution(id: string) {
@@ -94,6 +106,12 @@ describe("doctor health contributions", () => {
       config: {},
       issues: [],
     });
+    mocks.resolveGatewayService.mockReset();
+    mocks.resolveGatewayService.mockReturnValue({
+      isLoaded: vi.fn(async () => true),
+    });
+    mocks.ensureSystemdUserLingerInteractive.mockReset();
+    mocks.ensureSystemdUserLingerInteractive.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -207,6 +225,29 @@ describe("doctor health contributions", () => {
     );
     expect(ids.indexOf("doctor:structured-health-repairs")).toBeLessThan(
       ids.indexOf("doctor:write-config"),
+    );
+  });
+
+  it("keeps legacy systemd linger repair available after gateway services repair", async () => {
+    vi.spyOn(process, "platform", "get").mockReturnValue("linux");
+    const contribution = requireDoctorContribution("doctor:systemd-linger");
+    const ctx = {
+      cfg: { gateway: { mode: "local" } },
+      configResult: { cfg: {}, sourceLastTouchedVersion: "2026.5.2-test" },
+      sourceConfigValid: true,
+      prompter: buildDoctorPrompter(true),
+      runtime: { log: vi.fn(), error: vi.fn(), exit: vi.fn() },
+      options: {},
+      env: {},
+    } as Parameters<(typeof contribution)["run"]>[0];
+
+    await contribution.run(ctx);
+
+    expect(mocks.ensureSystemdUserLingerInteractive).toHaveBeenCalledWith(
+      expect.objectContaining({
+        env: {},
+        requireConfirm: true,
+      }),
     );
   });
 
