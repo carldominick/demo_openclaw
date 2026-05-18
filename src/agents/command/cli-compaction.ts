@@ -133,6 +133,7 @@ async function compactCliTranscript(params: {
       messageChannel: params.messageChannel,
       messageProvider: params.messageChannel,
       agentAccountId: params.agentAccountId,
+      agentId: params.sessionAgentId,
       authProfileId: undefined,
       workspaceDir: params.workspaceDir,
       agentDir: params.agentDir,
@@ -212,12 +213,13 @@ export async function runCliTurnCompactionLifecycle(params: {
     cwd: params.workspaceDir,
     agentDir: params.agentDir,
     cfg: params.cfg,
+    agentId: params.sessionAgentId,
     contextTokenBudget,
   });
   await cliCompactionDeps.applyPiAutoCompactionGuard({
     settingsManager,
     contextEngineInfo: contextEngine.info,
-    compactionMode: resolveEffectiveCompactionMode(params.cfg),
+    compactionMode: resolveEffectiveCompactionMode(params.cfg, params.sessionAgentId),
   });
 
   const preemptiveCompaction = cliCompactionDeps.shouldPreemptivelyCompactBeforePrompt({
