@@ -1482,7 +1482,7 @@ export async function updateNpmInstalledPlugins(params: {
                 usedFallback: usedNpmFallback,
               }),
               phase: "update",
-              result: result,
+              result,
             })
           : record.source === "clawhub"
             ? formatClawHubInstallFailure({
