@@ -43,6 +43,7 @@ let capturedReplyOptions:
       onReasoningEnd?: () => Promise<void> | void;
       onItemEvent?: (payload: {
         kind?: string;
+        itemId?: string;
         progressText?: string;
         summary?: string;
         title?: string;
@@ -50,6 +51,14 @@ let capturedReplyOptions:
         phase?: string;
         status?: string;
         meta?: string;
+      }) => Promise<void> | void;
+      onToolStart?: (payload: {
+        itemId?: string;
+        toolCallId?: string;
+        name: string;
+        phase?: string;
+        args?: Record<string, unknown>;
+        detailMode?: "explain" | "raw";
       }) => Promise<void> | void;
       onPartialReply?: (payload: { text: string }) => Promise<void> | void;
     }
@@ -103,6 +112,7 @@ let mockedProgressEvents: string[] = [];
 let mockedReplyOptionEvents: Array<
   | {
       kind: "item";
+      itemId?: string;
       itemKind?: string;
       progressText?: string;
       summary?: string;
@@ -111,6 +121,15 @@ let mockedReplyOptionEvents: Array<
       phase?: string;
       status?: string;
       meta?: string;
+    }
+  | {
+      kind: "tool_start";
+      itemId?: string;
+      toolCallId?: string;
+      name: string;
+      phase?: string;
+      args?: Record<string, unknown>;
+      detailMode?: "explain" | "raw";
     }
   | { kind: "concurrent_items"; progressTexts: string[] }
   | { kind: "partial"; text: string }
@@ -384,6 +403,9 @@ vi.mock("openclaw/plugin-sdk/channel-streaming", () => ({
       };
     },
     params: {
+      event?: string;
+      itemId?: string;
+      toolCallId?: string;
       itemKind?: string;
       progressText?: string;
       summary?: string;
@@ -391,6 +413,20 @@ vi.mock("openclaw/plugin-sdk/channel-streaming", () => ({
       name?: string;
     },
   ) => {
+    if (params.event === "tool") {
+      const text = params.name;
+      return text
+        ? {
+            kind: "tool",
+            ...((params.itemId ?? params.toolCallId)
+              ? { id: params.itemId ?? params.toolCallId }
+              : {}),
+            text,
+            label: params.name ?? "Tool",
+            toolName: params.name,
+          }
+        : undefined;
+    }
     if (
       (entry.streaming?.progress?.commandText ?? entry.streaming?.preview?.commandText) ===
         "status" &&
@@ -727,6 +763,7 @@ vi.mock("../reply.runtime.js", () => ({
       onReasoningEnd?: () => Promise<void> | void;
       onItemEvent?: (payload: {
         kind?: string;
+        itemId?: string;
         progressText?: string;
         summary?: string;
         title?: string;
@@ -734,6 +771,14 @@ vi.mock("../reply.runtime.js", () => ({
         phase?: string;
         status?: string;
         meta?: string;
+      }) => Promise<void> | void;
+      onToolStart?: (payload: {
+        itemId?: string;
+        toolCallId?: string;
+        name: string;
+        phase?: string;
+        args?: Record<string, unknown>;
+        detailMode?: "explain" | "raw";
       }) => Promise<void> | void;
       onPartialReply?: (payload: { text: string }) => Promise<void> | void;
     };
@@ -759,6 +804,7 @@ vi.mock("../reply.runtime.js", () => ({
         if (entry.kind === "item") {
           await params.replyOptions?.onItemEvent?.({
             kind: entry.itemKind,
+            itemId: entry.itemId,
             progressText: entry.progressText,
             summary: entry.summary,
             title: entry.title,
@@ -766,6 +812,15 @@ vi.mock("../reply.runtime.js", () => ({
             phase: entry.phase,
             status: entry.status,
             meta: entry.meta,
+          });
+        } else if (entry.kind === "tool_start") {
+          await params.replyOptions?.onToolStart?.({
+            itemId: entry.itemId,
+            toolCallId: entry.toolCallId,
+            name: entry.name,
+            phase: entry.phase,
+            args: entry.args,
+            detailMode: entry.detailMode,
           });
         } else if (entry.kind === "concurrent_items") {
           await Promise.all(
@@ -1548,6 +1603,54 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     expect(stopSlackStreamMock).toHaveBeenCalledTimes(1);
     expectMockCallArgFields(stopSlackStreamMock, 0, "stream stop", { chunks: undefined });
     expect(deliverRepliesMock).not.toHaveBeenCalled();
+  });
+
+  it("starts native Slack progress from the first running tool callback before final text", async () => {
+    mockedNativeStreaming = true;
+    mockedSlackStreamingMode = "progress";
+    mockedSlackDraftMode = "status_final";
+    mockedDispatchSequence = [{ kind: "final", payload: { text: FINAL_REPLY_TEXT } }];
+    mockedReplyOptionEvents = [
+      {
+        kind: "tool_start",
+        itemId: "exec-call-1",
+        toolCallId: "tool-call-1",
+        name: "bash",
+        phase: "start",
+      },
+    ];
+
+    await dispatchPreparedSlackMessage(
+      createPreparedSlackMessage({
+        accountConfig: { streaming: { mode: "progress", progress: { render: "rich" } } },
+      }),
+    );
+
+    expect(createSlackDraftStreamMock).not.toHaveBeenCalled();
+    expect(startSlackStreamMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(startSlackStreamMock, 0, "Slack native progress stream start", {
+      channel: "C123",
+      threadTs: THREAD_TS,
+      taskDisplayMode: "plan",
+    });
+    expect(
+      requireRecord(requireMockCall(startSlackStreamMock, 0, "stream start")[0], "stream start")
+        .chunks,
+    ).toEqual([
+      { type: "plan_update", title: "bash" },
+      {
+        type: "task_update",
+        id: expect.stringMatching(/^exec_call_1_[a-f0-9]{8}$/),
+        title: "bash",
+        status: "in_progress",
+      },
+    ]);
+    expectMockCallArgFields(appendSlackStreamMock, 0, "final stream append", {
+      text: `\n${FINAL_REPLY_TEXT}`,
+    });
+    expect(startSlackStreamMock.mock.invocationCallOrder[0]).toBeLessThan(
+      appendSlackStreamMock.mock.invocationCallOrder[0] ?? 0,
+    );
   });
 
   it("reuses an in-flight native Slack progress stream start for concurrent progress updates", async () => {
