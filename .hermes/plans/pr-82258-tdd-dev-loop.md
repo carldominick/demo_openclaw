@@ -270,3 +270,36 @@ Next smallest boundary:
   Baby Jules snapshots without printing secrets, then starts
   `node scripts/run-node.mjs gateway --force` from the PR worktree. Verify only
   `/healthz` and Slack app identity before any Slack post.
+
+### 2026-05-18: Baby Jules gateway launcher helper restored
+
+Requirement slice:
+
+- Recreate the ephemeral Baby Jules gateway launcher helper with a safe
+  pre-start identity check.
+
+Artifact:
+
+- `/tmp/start-openclaw-gateway-baby.mjs`
+
+Behavior:
+
+- Default / `--check` mode sources the known-good Baby Jules shell snapshot and
+  calls Slack `auth.test`, printing only identity metadata.
+- `--start` mode sources the same snapshot, sets source-dev OpenClaw paths, and
+  runs `node scripts/run-node.mjs gateway --force` from the PR worktree.
+- The helper does not print token values.
+
+Proof:
+
+- `node --check /tmp/start-openclaw-gateway-baby.mjs`: passed.
+- `/tmp/start-openclaw-gateway-baby.mjs --check`: passed with
+  `user=baby_jules`, `user_id=U0ATC440TST`, `bot_id=B0ATTHHHPU2`,
+  `team_id=T0APCSCJZC2`, `matchesBabyJules=true`.
+
+Next smallest boundary:
+
+- Start the gateway with `/tmp/start-openclaw-gateway-baby.mjs --start`, verify
+  `/healthz`, verify logs show Slack socket mode connected, then run the cheap
+  infra-engineer -> Baby Jules `OK-<marker>` smoke before any R12 transient
+  E2E.
