@@ -70,6 +70,7 @@ import { ensureCodexComputerUse } from "./computer-use.js";
 import {
   isCodexAppServerApprovalPolicyAllowedByRequirements,
   readCodexPluginConfig,
+  resolveCodexPersonalityOverride,
   resolveCodexPluginsPolicy,
   resolveCodexAppServerRuntimeOptions,
   withMcpElicitationsApprovalPolicy,
@@ -970,7 +971,6 @@ export async function runCodexAppServerAttempt(
     historyMessages =
       (await readMirroredSessionHistoryMessages(activeSessionFile)) ?? historyMessages;
   }
-  const baseDeveloperInstructions = buildDeveloperInstructions(params);
   // Keep OpenClaw user-editable context in the turn input so native Codex
   // system/developer instructions remain the higher-priority policy layer.
   const workspaceBootstrapContext = await buildCodexWorkspaceBootstrapContext({
@@ -984,6 +984,16 @@ export async function runCodexAppServerAttempt(
     params,
     skillsPrompt: params.skillsSnapshot?.prompt,
     workspacePromptContext: workspaceBootstrapContext.promptContext,
+  });
+  const hasSoulPromptContext =
+    Boolean(openClawPromptContext) && hasCodexSoulPromptContext(workspaceBootstrapContext);
+  const codexPersonality = resolveCodexPersonalityOverride({
+    pluginConfig,
+    hasSoulPromptContext,
+  });
+  const baseDeveloperInstructions = buildDeveloperInstructions(params, {
+    includeOpenClawTurnContextBridge: Boolean(openClawPromptContext),
+    useSoulPromptContextForPersonality: hasSoulPromptContext && codexPersonality === "none",
   });
   let promptText = params.prompt;
   let developerInstructions = baseDeveloperInstructions;
@@ -1023,6 +1033,7 @@ export async function runCodexAppServerAttempt(
       originalHistoryMessages: historyMessages,
       prompt: params.prompt,
       systemPromptAddition: assembled.systemPromptAddition,
+      systemPromptAdditionMode: "context",
       maxRenderedContextChars: resolveCodexContextEngineProjectionMaxChars({
         contextTokenBudget: params.contextTokenBudget,
         reserveTokens: resolveCodexContextEngineProjectionReserveTokens({
@@ -1059,7 +1070,19 @@ export async function runCodexAppServerAttempt(
       projectedPromptChars: projection.promptText.length,
       developerInstructionAdditionChars: projection.developerInstructionAddition?.length ?? 0,
     });
-    promptText = projectionDecision.project ? projection.promptText : params.prompt;
+    if (projectionDecision.project) {
+      promptText = projection.promptText;
+    } else if (assembled.systemPromptAddition?.trim()) {
+      promptText = projectContextEngineAssemblyForCodex({
+        assembledMessages: [],
+        originalHistoryMessages: historyMessages,
+        prompt: params.prompt,
+        systemPromptAddition: assembled.systemPromptAddition,
+        systemPromptAdditionMode: "context",
+      }).promptText;
+    } else {
+      promptText = params.prompt;
+    }
     developerInstructions = joinPresentSections(
       baseDeveloperInstructions,
       projection.developerInstructionAddition,
@@ -1228,6 +1251,7 @@ export async function runCodexAppServerAttempt(
               dynamicTools: toolBridge.specs,
               appServer: pluginAppServer,
               developerInstructions: promptBuild.developerInstructions,
+              personality: codexPersonality,
               config: threadConfig,
               finalConfigPatch: nativeHookRelayConfig,
               nativeCodeModeEnabled: nativeToolSurfaceEnabled,
@@ -4150,16 +4174,7 @@ function prependCodexOpenClawPromptContext(prompt: string, context: string | und
 function renderCodexWorkspaceBootstrapPromptContext(
   contextFiles: EmbeddedContextFile[],
 ): string | undefined {
-  const files = contextFiles
-    .filter((file) => {
-      const baseName = getCodexContextFileBasename(file.path);
-      return (
-        baseName &&
-        !CODEX_NATIVE_PROJECT_DOC_BASENAMES.has(baseName) &&
-        !isMissingCodexBootstrapContextFile(file)
-      );
-    })
-    .toSorted(compareCodexContextFiles);
+  const files = getCodexWorkspacePromptContextFiles(contextFiles);
   if (files.length === 0) {
     return undefined;
   }
@@ -4181,6 +4196,27 @@ function renderCodexWorkspaceBootstrapPromptContext(
     lines.push(`## ${file.path}`, "", file.content, "");
   }
   return lines.join("\n").trim();
+}
+
+function hasCodexSoulPromptContext(context: CodexWorkspaceBootstrapContext): boolean {
+  return getCodexWorkspacePromptContextFiles(context.contextFiles).some(
+    (file) => getCodexContextFileBasename(file.path) === "soul.md",
+  );
+}
+
+function getCodexWorkspacePromptContextFiles(
+  contextFiles: EmbeddedContextFile[],
+): EmbeddedContextFile[] {
+  return contextFiles.filter(isCodexWorkspacePromptContextFile).toSorted(compareCodexContextFiles);
+}
+
+function isCodexWorkspacePromptContextFile(file: EmbeddedContextFile): boolean {
+  const baseName = getCodexContextFileBasename(file.path);
+  return Boolean(
+    baseName &&
+    !CODEX_NATIVE_PROJECT_DOC_BASENAMES.has(baseName) &&
+    !isMissingCodexBootstrapContextFile(file),
+  );
 }
 
 function isMissingCodexBootstrapContextFile(file: EmbeddedContextFile): boolean {

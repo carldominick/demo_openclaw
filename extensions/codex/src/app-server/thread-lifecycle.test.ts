@@ -80,12 +80,35 @@ describe("Codex app-server native code mode config", () => {
     expect(instructions).not.toContain("<available_skills>");
   });
 
+  it("adds a bridge for OpenClaw turn context without embedding raw SOUL text", () => {
+    const instructions = buildDeveloperInstructions(createAttemptParams({ provider: "openai" }), {
+      includeOpenClawTurnContextBridge: true,
+      useSoulPromptContextForPersonality: true,
+    });
+
+    expect(instructions).toContain("OpenClaw is the host runtime");
+    expect(instructions).toContain("do not infer that every OpenClaw turn is software-engineering");
+    expect(instructions).toContain("use SOUL.md from the OpenClaw turn context");
+    expect(instructions).not.toContain("Soul voice goes here.");
+  });
+
+  it("keeps the bridge from pointing personality at SOUL when Codex personality remains active", () => {
+    const instructions = buildDeveloperInstructions(createAttemptParams({ provider: "openai" }), {
+      includeOpenClawTurnContextBridge: true,
+      useSoulPromptContextForPersonality: false,
+    });
+
+    expect(instructions).toContain("OpenClaw is the host runtime");
+    expect(instructions).not.toContain("use SOUL.md from the OpenClaw turn context");
+  });
+
   it("enables Codex code mode on thread/start without clobbering other config", () => {
     const request = buildThreadStartParams(createAttemptParams({ provider: "openai" }), {
       cwd: "/repo",
       dynamicTools: [],
       appServer: createAppServerOptions() as never,
       developerInstructions: "test instructions",
+      personality: "none",
       config: {
         "features.hooks": true,
         apps: { _default: { enabled: false } },
@@ -98,6 +121,7 @@ describe("Codex app-server native code mode config", () => {
       "features.code_mode": true,
       "features.code_mode_only": false,
     });
+    expect(request.personality).toBe("none");
   });
 
   it("allows thread config to opt into Codex code-mode-only", () => {
@@ -140,12 +164,14 @@ describe("Codex app-server native code mode config", () => {
       threadId: "thread-1",
       appServer: createAppServerOptions() as never,
       developerInstructions: "test instructions",
+      personality: "none",
     });
 
     expect(request.config).toEqual({
       "features.code_mode": true,
       "features.code_mode_only": false,
     });
+    expect(request.personality).toBe("none");
   });
 
   it("disables Codex native code mode on thread/start when runtime policy denies it", () => {
@@ -182,7 +208,7 @@ describe("Codex app-server native code mode config", () => {
     });
   });
 
-  it("disables native Codex project docs for lightweight context threads", () => {
+  it("keeps native Codex project docs enabled for lightweight context threads", () => {
     const request = buildThreadStartParams(
       createAttemptParams({
         provider: "openai",
@@ -202,7 +228,7 @@ describe("Codex app-server native code mode config", () => {
     );
 
     expect(request.config).toEqual({
-      project_doc_max_bytes: 0,
+      project_doc_max_bytes: 64_000,
       "features.hooks": true,
       "features.code_mode": true,
       "features.code_mode_only": false,

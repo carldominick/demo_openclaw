@@ -501,11 +501,12 @@ tool payload.
 
 Supported top-level Codex plugin fields:
 
-| Field                      | Default        | Meaning                                                                                  |
-| -------------------------- | -------------- | ---------------------------------------------------------------------------------------- |
-| `codexDynamicToolsLoading` | `"searchable"` | Use `"direct"` to put OpenClaw dynamic tools directly in the initial Codex tool context. |
-| `codexDynamicToolsExclude` | `[]`           | Additional OpenClaw dynamic tool names to omit from Codex app-server turns.              |
-| `codexPlugins`             | disabled       | Native Codex plugin/app support for migrated source-installed curated plugins.           |
+| Field                      | Default               | Meaning                                                                                       |
+| -------------------------- | --------------------- | --------------------------------------------------------------------------------------------- |
+| `codexDynamicToolsLoading` | `"searchable"`        | Use `"direct"` to put OpenClaw dynamic tools directly in the initial Codex tool context.      |
+| `codexDynamicToolsExclude` | `[]`                  | Additional OpenClaw dynamic tool names to omit from Codex app-server turns.                   |
+| `personalityMode`          | `"soul_when_present"` | Keep Codex's native personality, disable it when `SOUL.md` is injected, or always disable it. |
+| `codexPlugins`             | disabled              | Native Codex plugin/app support for migrated source-installed curated plugins.                |
 
 Supported `appServer` fields:
 

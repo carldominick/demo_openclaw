@@ -44,8 +44,17 @@ Supported top-level fields:
 | `appServer`                | managed stdio app-server | Transport, command, auth, approval, sandbox, and timeout settings.                                                                        |
 | `codexDynamicToolsLoading` | `"searchable"`           | Use `"direct"` to put OpenClaw dynamic tools directly in the initial Codex tool context.                                                  |
 | `codexDynamicToolsExclude` | `[]`                     | Additional OpenClaw dynamic tool names to omit from Codex app-server turns.                                                               |
+| `personalityMode`          | `"soul_when_present"`    | Controls Codex's native personality overlay: keep Codex, disable it when `SOUL.md` is injected, or always disable it.                     |
 | `codexPlugins`             | disabled                 | Native Codex plugin/app support for migrated source-installed curated plugins. See [Native Codex plugins](/plugins/codex-native-plugins). |
 | `computerUse`              | disabled                 | Codex Computer Use setup. See [Codex Computer Use](/plugins/codex-computer-use).                                                          |
+
+`personalityMode` accepts:
+
+| Value                 | Effect                                                                                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"soul_when_present"` | Default. If OpenClaw injects `SOUL.md` into the Codex turn context, send Codex `personality: "none"` and use `SOUL.md` as the personality/tone reference. |
+| `"codex"`             | Keep Codex's native friendly/pragmatic personality behavior even when `SOUL.md` is present.                                                               |
+| `"none"`              | Always send Codex `personality: "none"` for Codex app-server threads.                                                                                     |
 
 ## App-server transport
 

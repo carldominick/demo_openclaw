@@ -338,10 +338,12 @@ describe("runCodexAppServerAttempt context-engine lifecycle", () => {
     expect(assembleParams.availableTools).toEqual(new Set());
 
     const threadStartParams = requireRequestParams(harness, "thread/start");
-    expect(optionalString(threadStartParams.developerInstructions)).toContain(
+    expect(optionalString(threadStartParams.developerInstructions)).not.toContain(
       "context-engine system",
     );
     expectRequestInputTextContains(harness, "OpenClaw assembled context for this turn:");
+    expectRequestInputTextContains(harness, "Context-engine guidance:");
+    expectRequestInputTextContains(harness, "context-engine system");
 
     await harness.completeTurn();
     await run;
@@ -455,9 +457,11 @@ describe("runCodexAppServerAttempt context-engine lifecycle", () => {
       "turn/start",
     ]);
     const secondInputText = getRequestInputText(secondHarness);
-    expect(secondInputText).not.toContain("OpenClaw assembled context for this turn:");
+    expect(secondInputText).toContain("OpenClaw assembled context for this turn:");
+    expect(secondInputText).toContain("Context-engine guidance:");
+    expect(secondInputText).toContain("context-engine system");
     expect(secondInputText).not.toContain("bootstrap-only context");
-    expect(secondInputText).toBe("hello");
+    expect(secondInputText).toContain("Current user request:\nhello");
     const projectionLogs = info.mock.calls.filter(
       ([message]) => message === "codex app-server context-engine projection decision",
     );
