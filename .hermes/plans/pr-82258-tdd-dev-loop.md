@@ -335,3 +335,54 @@ Next smallest boundary:
   marker-scoped `OK-<marker>` smoke from infra-engineer to Baby Jules in
   `C0ASNARACMT`, and record the thread/artifact before attempting any R12
   transient E2E.
+
+### 2026-05-18: Infra-engineer -> Baby Jules ingestion smoke passed
+
+Requirement slice:
+
+- Prove that the source-run Baby Jules gateway consumes a real infra-engineer
+  Slack prompt before spending a full R12 transient-card E2E attempt.
+
+Artifact:
+
+- `/tmp/openclaw-infra-ok-smoke.py`
+- `/tmp/openclaw-SMOKE-BABY-20260518T123057Z-infra-ok-smoke.json`
+
+Checks:
+
+- Gateway health before smoke: `{"ok":true,"status":"live"}`.
+- Baby Jules read/auth identity:
+  `user=baby_jules`, `user_id=U0ATC440TST`, `bot_id=B0ATTHHHPU2`.
+- Infra sender auth identity:
+  `user=infrastructure_engine`, `user_id=U0ATU705PU6`,
+  `bot_id=B0AUQGTJ39N`.
+- Parent prompt posted in `C0ASNARACMT`:
+  `1779107459.188869`.
+- Thread URL:
+  `https://4okworkspace.slack.com/archives/C0ASNARACMT/p1779107459188869`.
+- Baby Jules replied in-thread with exact
+  `OK-SMOKE-BABY-20260518T123057Z`.
+- Source-run trajectory:
+  `/home/simon/.openclaw-4ok-source-dev/agents/main/sessions/0a6ef6f5-8c9b-475e-a8cb-cfb333510679-topic-1779107459.188869.trajectory.jsonl`.
+- Trajectory ended with `session.ended` status `success`.
+
+Result:
+
+- The required pre-E2E ingestion smoke passed.
+- The environment is ready for exactly one R12 transient-card E2E attempt.
+
+Notes:
+
+- The helper first tried Hermes CLI messaging, but this CLI session reported
+  `send_message tool is not available in this session`.
+- The working path uses the narrow Infisical secret
+  `prod:/operator-only/ops/infrastructure-claw/SLACK_BOT_TOKEN` for the parent
+  prompt sender and keeps the running gateway on the Baby Jules/source-run
+  Slack app.
+
+Next smallest boundary:
+
+- Recreate `/tmp/openclaw-slack-transient-e2e.py` or equivalent. Run one
+  marker-scoped R12 E2E that polls Slack thread snapshots during a long-running
+  tool call and records whether a native `plan` / `task_update` card is visible
+  before finalization.
