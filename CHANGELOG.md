@@ -45,6 +45,7 @@ Docs: https://docs.openclaw.ai
 - Telegram: add allowlisted native DM draft previews for transient tool progress while keeping final answers on the normal persistent delivery path. (#83622) Thanks @akrimm702.
 
 ### Fixes
+- Agents/sessions: return preserved totalTokens from resolveFreshSessionTotalTokens even when stale, so /context and Control UI context meter show correct utilization without affecting compaction or memory flush. Fixes #82900. (#82919) Thanks @njuboy11.
 
 - Agents/subagents: keep collect-mode announce queues batching unresolved-origin items with compatible same-route messages and resume collection after a true cross-channel drain when a later compatible batch remains. Fixes #83577.
 - Browser: enforce current-tab URL allowlist checks for `/act` evaluate/batch actions and `/highlight` routes while leaving tab-management actions unblocked. (#78523)
