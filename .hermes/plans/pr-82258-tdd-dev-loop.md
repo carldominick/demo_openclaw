@@ -386,3 +386,59 @@ Next smallest boundary:
   marker-scoped R12 E2E that polls Slack thread snapshots during a long-running
   tool call and records whether a native `plan` / `task_update` card is visible
   before finalization.
+
+### 2026-05-18: R12 transient-card E2E still failing
+
+Requirement slice:
+
+- Run exactly one valid infra-engineer -> Baby Jules R12 transient-card E2E
+  after the ingestion smoke passed.
+
+Artifact:
+
+- `/tmp/openclaw-slack-transient-e2e.py`
+- `/tmp/openclaw-SEQ22-R12-DRAFT-20260518T123346Z-slack-transient-e2e.json`
+
+Slack thread:
+
+- `https://4okworkspace.slack.com/archives/C0ASNARACMT/p1779107628140899`
+- Parent `ts`: `1779107628.140899`
+
+Observed Slack API timeline:
+
+- `2026-05-18T12:33:48Z` through `2026-05-18T12:33:59Z`: only the parent
+  infra-engineer prompt was visible.
+- `2026-05-18T12:34:01Z` through `2026-05-18T12:34:44Z`: a Baby Jules reply
+  message existed in the thread, but it had empty text and no blocks.
+- `2026-05-18T12:34:47Z`: final Baby Jules reply contained
+  `FINAL-SEQ22-R12-DRAFT-20260518T123346Z` and a native `plan` block with one
+  task `bash_1` in `complete` status.
+
+Source trajectory:
+
+- `/home/simon/.openclaw-4ok-source-dev/agents/main/sessions/29e0afd9-4bad-4cec-98dd-a08554523e77-topic-1779107628.140899.trajectory.jsonl`
+- `tool.call` at `2026-05-18T12:34:01Z` for
+  `exec-e9f9c762-2088-461b-9536-60cf6ac2c801`.
+- `tool.call` at `2026-05-18T12:34:09Z` for
+  `exec-191e2949-bd61-4eaf-930b-054278ee899d`.
+- Matching `tool.result` events completed successfully with `exitCode=0` at
+  `2026-05-18T12:34:36Z` and `2026-05-18T12:34:44Z`.
+- `session.ended` status was `success`.
+
+Result:
+
+- R12 remains failing.
+- The source-run lifecycle is healthy, and Slack receives/keeps a streaming
+  reply shell while tools are running, but no native `plan` / task card is
+  present in Slack API snapshots before finalization.
+- Final-only native task rendering still works, but that is insufficient for
+  R12.
+
+Next smallest boundary:
+
+- Instrument or locally test the boundary below the already-passing dispatch
+  mock: the real native Slack stream update path after `tool.call` and before
+  finalization. The useful invariant is now narrower:
+  `tool.call` exists in trajectory while the Slack thread reply exists with no
+  blocks; determine why the running task payload is not applied to that live
+  Slack message until finalization.
