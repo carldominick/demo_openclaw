@@ -716,7 +716,11 @@ const shellCompletionCheck: HealthCheck = {
   source: "doctor",
   async detect(ctx) {
     const { detectShellCompletionHealth } = await import("../commands/doctor-completion.js");
-    return detectShellCompletionHealth(ctx.doctor?.options);
+    const options =
+      ctx.mode === "lint"
+        ? { ...ctx.doctor?.options, nonInteractive: true }
+        : ctx.doctor?.options;
+    return detectShellCompletionHealth(options);
   },
   async repair(ctx) {
     const { repairShellCompletionHealth } = await import("../commands/doctor-completion.js");

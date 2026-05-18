@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import {
   CORE_HEALTH_CHECKS,
@@ -14,6 +14,12 @@ import {
   listHealthChecks,
   registerHealthCheck,
 } from "./health-check-registry.js";
+
+const detectShellCompletionHealth = vi.hoisted(() => vi.fn(async () => []));
+
+vi.mock("../commands/doctor-completion.js", () => ({
+  detectShellCompletionHealth,
+}));
 
 describe("registerCoreHealthChecks", () => {
   let tmp: string | undefined;
@@ -234,5 +240,17 @@ metadata: '{"openclaw":{"requires":{"bins":["openclaw-test-missing-skill-bin"]}}
         message: "Memory system not found in workspace.",
       }),
     );
+  });
+
+  it("keeps optional shell completion installs out of doctor lint", async () => {
+    const check = CORE_HEALTH_CHECKS.find((entry) => entry.id === "core/doctor/shell-completion");
+
+    await check?.detect({
+      mode: "lint",
+      runtime: { log() {}, error() {}, exit() {} },
+      cfg: {},
+    });
+
+    expect(detectShellCompletionHealth).toHaveBeenCalledWith({ nonInteractive: true });
   });
 });
