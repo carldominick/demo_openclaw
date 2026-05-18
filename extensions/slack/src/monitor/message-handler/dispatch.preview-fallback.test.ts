@@ -1700,7 +1700,7 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     expectDeliverReplyCall(0, FINAL_REPLY_TEXT);
   });
 
-  it("coalesces concurrent native Slack progress updates into one visible plan message", async () => {
+  it("completes a native Slack progress plan even when no final text is sent", async () => {
     mockedNativeStreaming = true;
     mockedSlackStreamingMode = "progress";
     mockedSlackDraftMode = "status_final";
@@ -1728,7 +1728,7 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
         tasks: [{ task_id: "item_1", title: "tool one", status: "in_progress" }],
       },
     ]);
-    expect(chatUpdateMock).toHaveBeenCalledTimes(2);
+    expect(chatUpdateMock).toHaveBeenCalledTimes(3);
     expect(
       requireRecord(requireMockCall(chatUpdateMock, 1, "progress update")[0], "progress update")
         .blocks,
@@ -1741,6 +1741,23 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
           { task_id: "item_1", title: "tool one", status: "in_progress" },
           { task_id: "item_2", title: "tool two", status: "in_progress" },
           { task_id: "item_3", title: "tool three", status: "in_progress" },
+        ],
+      },
+    ]);
+    expect(
+      requireRecord(
+        requireMockCall(chatUpdateMock, 2, "final progress update")[0],
+        "progress update",
+      ).blocks,
+    ).toEqual([
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "tool three",
+        tasks: [
+          { task_id: "item_1", title: "tool one", status: "complete" },
+          { task_id: "item_2", title: "tool two", status: "complete" },
+          { task_id: "item_3", title: "tool three", status: "complete" },
         ],
       },
     ]);

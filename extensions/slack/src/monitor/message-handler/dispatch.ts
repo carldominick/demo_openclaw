@@ -1637,6 +1637,33 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
       streamFailed = true;
     }
   }
+  if (
+    nativeProgressMessageTs &&
+    !nativeProgressCompletionSent &&
+    previewToolProgressLines.length > 0
+  ) {
+    try {
+      const completionBlocks = buildSlackProgressPlanBlocks({
+        title: explicitProgressTitle,
+        lines: previewToolProgressLines,
+        completeInProgress: true,
+      });
+      if (completionBlocks?.length) {
+        await ctx.app.client.chat.update({
+          channel: message.channel,
+          ts: nativeProgressMessageTs,
+          text: "This message contains interactive elements.",
+          blocks: completionBlocks,
+        });
+        nativeProgressCompletionSent = true;
+        observedReplyDelivery = true;
+      }
+    } catch (err) {
+      runtime.error?.(
+        danger(`slack-stream: failed to complete native progress: ${formatSlackError(err)}`),
+      );
+    }
+  }
   const finalStream = streamSession as SlackStreamSession | null;
   if (finalStream && !finalStream.stopped) {
     try {

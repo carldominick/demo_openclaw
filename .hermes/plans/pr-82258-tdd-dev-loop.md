@@ -517,3 +517,47 @@ Next smallest boundary:
 - Clean up the slice and commit only the coherent R12 plan-message path plus
   tracker update. Then start the next TDD slice for the remaining final text /
   final native task correctness issues separately.
+
+### 2026-05-18: Native plan completes without final text
+
+Requirement slice:
+
+- If native Slack progress has posted a plan message and no sendable final
+  text is delivered, finalize the native plan message by updating in-progress
+  tasks to `complete`.
+
+Local proof boundary:
+
+- `dispatchPreparedSlackMessage` native progress integration harness.
+- Simulated concurrent progress items with no final dispatch payload.
+- Asserted one native plan `postMessage`, progress `chat.update` calls while
+  running, and a final `chat.update` with every task in `complete` status.
+- Asserted no normal final reply is sent when there is no final text.
+
+Result:
+
+- RED:
+  `node scripts/run-vitest.mjs extensions/slack/src/monitor/message-handler/dispatch.preview-fallback.test.ts -t "completes a native Slack progress plan even when no final text is sent"` failed because only two progress updates were sent and no final completion update happened.
+- GREEN:
+  same command passed, 1 test.
+- Related shard:
+  `node scripts/run-vitest.mjs extensions/slack/src/monitor/message-handler/dispatch.preview-fallback.test.ts -t "native Slack progress"` passed, 5 tests, 38 skipped.
+
+Implementation:
+
+- Added finalize-time native progress completion in `dispatch.ts` for the
+  direct native plan-message path when no final text delivery path completes
+  the plan first.
+
+Live proof:
+
+- Not run for this slice. This is a finalization-only local contract for a
+  no-final-text edge case, not a new Slack-visible streaming behavior. The
+  previous R12 live proof already verified Slack accepts the same
+  `chat.update` complete payload shape on the native plan message.
+
+Next smallest boundary:
+
+- Inspect whether any remaining PR requirement is still uncovered, especially
+  final command-output text and error-status mapping, before choosing the next
+  TDD slice.
