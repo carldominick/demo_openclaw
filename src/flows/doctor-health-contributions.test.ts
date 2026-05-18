@@ -239,6 +239,8 @@ describe("doctor health contributions", () => {
       runtime: { log: vi.fn(), error: vi.fn(), exit: vi.fn() },
       options: {},
       env: {},
+      cfgForPersistence: { gateway: { mode: "local" } },
+      configPath: "/tmp/fake-openclaw.json",
     } as Parameters<(typeof contribution)["run"]>[0];
 
     await contribution.run(ctx);
