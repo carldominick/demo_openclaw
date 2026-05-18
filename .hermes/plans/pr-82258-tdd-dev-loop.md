@@ -303,3 +303,35 @@ Next smallest boundary:
   `/healthz`, verify logs show Slack socket mode connected, then run the cheap
   infra-engineer -> Baby Jules `OK-<marker>` smoke before any R12 transient
   E2E.
+
+### 2026-05-18: Baby Jules gateway readiness verified
+
+Requirement slice:
+
+- Verify that the recreated Baby Jules launcher can start the PR worktree
+  gateway far enough for valid Slack smoke/E2E consumption.
+
+Checks:
+
+- Started the gateway with `/tmp/start-openclaw-gateway-baby.mjs --start` from
+  the PR worktree.
+- Startup built stale local CLI artifacts before binding the gateway.
+- Gateway reported `OpenClaw 2026.5.17 (5454883)`.
+- Gateway reported `http server listening` with the Slack plugin enabled.
+- Gateway resolved `C0ASNARACMT`, `U0ATU705PU6`, and `U0ATC440TST`.
+- Gateway reported `socket mode connected`.
+- `curl -fsS http://127.0.0.1:19001/healthz`: returned
+  `{"ok":true,"status":"live"}`.
+
+Result:
+
+- The source-run gateway is ready for the cheap infra-engineer -> Baby Jules
+  ingestion smoke.
+- No R12 transient-card claim has been made yet.
+
+Next smallest boundary:
+
+- Recreate `/tmp/openclaw-infra-ok-smoke.py` or equivalent, send one
+  marker-scoped `OK-<marker>` smoke from infra-engineer to Baby Jules in
+  `C0ASNARACMT`, and record the thread/artifact before attempting any R12
+  transient E2E.
