@@ -1198,6 +1198,61 @@ describe("short-term promotion", () => {
       expect(__testing.lineRangeOverlapsDreamingFence(lines, 8, 8)).toBe(false);
       expect(__testing.lineRangeOverlapsDreamingFence(lines, 6, 6)).toBe(true);
     });
+
+    // Marker lines themselves carry managed-block content. A relocated range
+    // that includes a `<!-- openclaw:dreaming:*:start/end -->` marker would
+    // build its snippet from raw lines that contain that marker text, leaking
+    // it into MEMORY.md alongside any adjacent fenced content captured by the
+    // same window. The guard treats marker lines as inside-fence so those
+    // ranges are rejected. (#80613)
+    it("returns true when the range ends on a Light Sleep start marker", () => {
+      const lines = [
+        "## Plan",
+        "- Plan switches use exRule, not abConfig",
+        "",
+        "## Light Sleep",
+        "<!-- openclaw:dreaming:light:start -->",
+        "- Candidate: staged dream",
+        "<!-- openclaw:dreaming:light:end -->",
+      ];
+      expect(__testing.lineRangeOverlapsDreamingFence(lines, 2, 5)).toBe(true);
+    });
+
+    it("returns true when the range begins on a Light Sleep end marker", () => {
+      const lines = [
+        "<!-- openclaw:dreaming:light:start -->",
+        "- Candidate: staged dream",
+        "<!-- openclaw:dreaming:light:end -->",
+        "- normal durable bullet",
+      ];
+      expect(__testing.lineRangeOverlapsDreamingFence(lines, 3, 4)).toBe(true);
+    });
+
+    it("returns true when the range covers only a marker line", () => {
+      const lines = [
+        "<!-- openclaw:dreaming:light:start -->",
+        "- Candidate: staged dream",
+        "<!-- openclaw:dreaming:light:end -->",
+      ];
+      expect(__testing.lineRangeOverlapsDreamingFence(lines, 1, 1)).toBe(true);
+      expect(__testing.lineRangeOverlapsDreamingFence(lines, 3, 3)).toBe(true);
+    });
+
+    it("returns true for REM marker single-line ranges even with no body between markers", () => {
+      const lines = [
+        "real line 1",
+        "<!-- openclaw:dreaming:rem:start -->",
+        "<!-- openclaw:dreaming:rem:end -->",
+        "real line 4",
+      ];
+      // No content between the markers, but the marker text itself must not
+      // ride along into a promoted snippet.
+      expect(__testing.lineRangeOverlapsDreamingFence(lines, 2, 2)).toBe(true);
+      expect(__testing.lineRangeOverlapsDreamingFence(lines, 3, 3)).toBe(true);
+      // Real-content single lines remain unflagged.
+      expect(__testing.lineRangeOverlapsDreamingFence(lines, 1, 1)).toBe(false);
+      expect(__testing.lineRangeOverlapsDreamingFence(lines, 4, 4)).toBe(false);
+    });
   });
 
   it("refuses to promote rehydrated candidates that land inside a managed dreaming fence", async () => {
