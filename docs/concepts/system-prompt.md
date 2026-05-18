@@ -189,10 +189,15 @@ the bootstrap file limits below.
 
 When a session runs on the native Codex harness, Codex loads `AGENTS.md`
 through its own project-doc discovery. OpenClaw still resolves the remaining
-bootstrap files and forwards them as Codex config instructions, so `SOUL.md`,
-`TOOLS.md`, `IDENTITY.md`, `USER.md`, `HEARTBEAT.md`, `BOOTSTRAP.md`, and
-`MEMORY.md` keep the same workspace-context role without duplicating
-`AGENTS.md`.
+bootstrap files and forwards them as turn-input reference context, not Codex
+developer/config instructions, so `SOUL.md`, `TOOLS.md`, `IDENTITY.md`,
+`USER.md`, `HEARTBEAT.md`, `BOOTSTRAP.md`, and `MEMORY.md` keep their
+workspace-context role without duplicating `AGENTS.md`. A narrow Codex
+developer bridge explains how that OpenClaw context should be interpreted. When
+`SOUL.md` is injected, the Codex plugin can disable Codex's named native
+personality overlay so `SOUL.md` is the active personality/tone reference. If
+`personalityMode: "codex"` is configured, Codex keeps its native personality
+overlay and `SOUL.md` remains ordinary turn-input reference context.
 
 <Note>
 `memory/*.md` daily files are **not** part of the normal bootstrap Project Context. On ordinary turns they are accessed on demand via the `memory_search` and `memory_get` tools, so they do not count against the context window unless the model explicitly reads them. Bare `/new` and `/reset` turns are the exception: the runtime can prepend recent daily memory as a one-shot startup-context block for that first turn.

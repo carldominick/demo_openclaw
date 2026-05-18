@@ -43,6 +43,11 @@
         "items": { "type": "string" },
         "default": []
       },
+      "personalityMode": {
+        "type": "string",
+        "enum": ["codex", "soul_when_present", "none"],
+        "default": "soul_when_present"
+      },
       "discovery": {
         "type": "object",
         "additionalProperties": false,
@@ -204,6 +209,11 @@
     "codexDynamicToolsExclude": {
       "label": "Dynamic Tool Excludes",
       "help": "Additional OpenClaw dynamic tool names to omit from Codex app-server turns.",
+      "advanced": true
+    },
+    "personalityMode": {
+      "label": "Native Personality Mode",
+      "help": "Controls Codex's native personality overlay: keep Codex, disable it when SOUL.md is injected, or always disable it.",
       "advanced": true
     },
     "discovery": {

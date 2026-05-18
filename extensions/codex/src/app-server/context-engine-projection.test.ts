@@ -47,6 +47,22 @@ describe("projectContextEngineAssemblyForCodex", () => {
     expect(result.developerInstructionAddition).toBe("memory recall");
   });
 
+  it("can project context-engine system additions as turn reference context", () => {
+    const result = projectContextEngineAssemblyForCodex({
+      assembledMessages: [],
+      originalHistoryMessages: [],
+      prompt: "Need the latest answer",
+      systemPromptAddition: "memory recall",
+      systemPromptAdditionMode: "context",
+    });
+
+    expect(result.developerInstructionAddition).toBeUndefined();
+    expect(result.promptText).toContain("Context-engine guidance:");
+    expect(result.promptText).toContain("memory recall");
+    expect(result.promptText).toContain("not as developer policy");
+    expect(result.promptText).toContain("Current user request:\nNeed the latest answer");
+  });
+
   it("preserves role order and falls back to the raw prompt for empty history", () => {
     const empty = projectContextEngineAssemblyForCodex({
       assembledMessages: [],

@@ -4349,12 +4349,18 @@ describe("runCodexAppServerAttempt", () => {
     const threadStartParams = threadStart?.params as {
       config?: { instructions?: string };
       developerInstructions?: string;
+      personality?: string;
     };
     const config = threadStartParams.config;
 
     expect(threadStartParams.developerInstructions).not.toContain("Soul voice goes here.");
     expect(threadStartParams.developerInstructions).not.toContain("Codex loads AGENTS.md natively");
     expect(threadStartParams.developerInstructions).not.toContain("Follow AGENTS guidance.");
+    expect(threadStartParams.developerInstructions).toContain("OpenClaw is the host runtime");
+    expect(threadStartParams.developerInstructions).toContain(
+      "use SOUL.md from the OpenClaw turn context",
+    );
+    expect(threadStartParams.personality).toBe("none");
     expect(config?.instructions).toBeUndefined();
 
     const turnStart = harness.requests.find((request) => request.method === "turn/start");
@@ -4368,6 +4374,74 @@ describe("runCodexAppServerAttempt", () => {
     expect(inputText).toContain("Codex loads AGENTS.md natively");
     expect(inputText).not.toContain("Follow AGENTS guidance.");
     expect(inputText).toContain("Current user request:\nhello");
+  });
+
+  it("lets Codex plugin config keep native personality even when SOUL.md is present", async () => {
+    const sessionFile = path.join(tempDir, "session.jsonl");
+    const workspaceDir = path.join(tempDir, "workspace");
+    await fs.mkdir(workspaceDir, { recursive: true });
+    await fs.writeFile(path.join(workspaceDir, "SOUL.md"), "Soul voice goes here.");
+    const harness = createStartedThreadHarness();
+
+    const run = runCodexAppServerAttempt(createParams(sessionFile, workspaceDir), {
+      pluginConfig: { personalityMode: "codex" },
+    });
+    await harness.waitForMethod("turn/start");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await harness.completeTurn({ threadId: "thread-1", turnId: "turn-1" });
+    await run;
+
+    const threadStart = harness.requests.find((request) => request.method === "thread/start");
+    const threadStartParams = threadStart?.params as
+      | { developerInstructions?: string; personality?: string }
+      | undefined;
+    expect(threadStartParams?.personality).toBeUndefined();
+    expect(threadStartParams?.developerInstructions).toContain("OpenClaw is the host runtime");
+    expect(threadStartParams?.developerInstructions).not.toContain(
+      "use SOUL.md from the OpenClaw turn context",
+    );
+  });
+
+  it("passes explicit no-personality mode through Codex thread start without SOUL.md", async () => {
+    const sessionFile = path.join(tempDir, "session.jsonl");
+    const workspaceDir = path.join(tempDir, "workspace");
+    await fs.mkdir(workspaceDir, { recursive: true });
+    const harness = createStartedThreadHarness();
+
+    const run = runCodexAppServerAttempt(createParams(sessionFile, workspaceDir), {
+      pluginConfig: { personalityMode: "none" },
+    });
+    await harness.waitForMethod("turn/start");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await harness.completeTurn({ threadId: "thread-1", turnId: "turn-1" });
+    await run;
+
+    const threadStart = harness.requests.find((request) => request.method === "thread/start");
+    const threadStartParams = threadStart?.params as { personality?: string } | undefined;
+    expect(threadStartParams?.personality).toBe("none");
+
+    const binding = await readCodexAppServerBinding(sessionFile);
+    expect(binding?.personality).toBe("none");
+  });
+
+  it("passes explicit no-personality mode through Codex thread resume", async () => {
+    const sessionFile = path.join(tempDir, "session.jsonl");
+    const workspaceDir = path.join(tempDir, "workspace");
+    await fs.mkdir(workspaceDir, { recursive: true });
+    await writeExistingBinding(sessionFile, workspaceDir, { personality: "none" });
+    const harness = createResumeHarness();
+
+    const run = runCodexAppServerAttempt(createParams(sessionFile, workspaceDir), {
+      pluginConfig: { personalityMode: "none" },
+    });
+    await harness.waitForMethod("turn/start");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await harness.completeTurn({ threadId: "thread-existing", turnId: "turn-1" });
+    await run;
+
+    const resume = harness.requests.find((request) => request.method === "thread/resume");
+    const resumeParams = resume?.params as { personality?: string } | undefined;
+    expect(resumeParams?.personality).toBe("none");
   });
 
   it("remaps Codex bootstrap files under dot-prefixed workspace directories", () => {
@@ -4428,11 +4502,14 @@ describe("runCodexAppServerAttempt", () => {
     const threadStartParams = threadStart?.params as {
       developerInstructions?: string;
       config?: Record<string, unknown>;
+      personality?: string;
     };
-    expect(threadStartParams.config?.project_doc_max_bytes).toBe(0);
+    expect(threadStartParams.config?.project_doc_max_bytes).toBeUndefined();
     expect(threadStartParams.developerInstructions).not.toContain("Soul voice goes here.");
     expect(threadStartParams.developerInstructions).not.toContain("Follow AGENTS guidance.");
     expect(threadStartParams.developerInstructions).not.toContain("<available_skills>");
+    expect(threadStartParams.developerInstructions).not.toContain("OpenClaw is the host runtime");
+    expect(threadStartParams.personality).toBeUndefined();
 
     const turnStart = harness.requests.find((request) => request.method === "turn/start");
     const turnStartParams = turnStart?.params as {

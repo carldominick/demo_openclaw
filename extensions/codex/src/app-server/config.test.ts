@@ -9,6 +9,7 @@ import {
   readCodexPluginConfig,
   resolveCodexAppServerRuntimeOptions,
   resolveCodexComputerUseConfig,
+  resolveCodexPersonalityOverride,
   resolveCodexPluginsPolicy,
 } from "./config.js";
 
@@ -457,11 +458,40 @@ allowed_sandbox_modes = ["read-only", "workspace-write"]
       readCodexPluginConfig({
         codexDynamicToolsLoading: "direct",
         codexDynamicToolsExclude: ["custom_tool"],
+        personalityMode: "soul_when_present",
       }),
     ).toEqual({
       codexDynamicToolsLoading: "direct",
       codexDynamicToolsExclude: ["custom_tool"],
+      personalityMode: "soul_when_present",
     });
+  });
+
+  it("resolves Codex native personality overrides for OpenClaw SOUL context", () => {
+    expect(
+      resolveCodexPersonalityOverride({
+        pluginConfig: readCodexPluginConfig({}),
+        hasSoulPromptContext: true,
+      }),
+    ).toBe("none");
+    expect(
+      resolveCodexPersonalityOverride({
+        pluginConfig: readCodexPluginConfig({}),
+        hasSoulPromptContext: false,
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveCodexPersonalityOverride({
+        pluginConfig: readCodexPluginConfig({ personalityMode: "codex" }),
+        hasSoulPromptContext: true,
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveCodexPersonalityOverride({
+        pluginConfig: readCodexPluginConfig({ personalityMode: "none" }),
+        hasSoulPromptContext: false,
+      }),
+    ).toBe("none");
   });
 
   it("rejects the retired dynamic tool profile key", () => {

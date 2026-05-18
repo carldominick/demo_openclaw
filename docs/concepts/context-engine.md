@@ -84,7 +84,10 @@ Every time OpenClaw runs a model prompt, the context engine participates at four
   </Accordion>
 </AccordionGroup>
 
-For the bundled non-ACP Codex harness, OpenClaw applies the same lifecycle by projecting assembled context into Codex developer instructions and the current turn prompt. Codex still owns its native thread history and native compactor.
+For the bundled non-ACP Codex harness, OpenClaw applies the same lifecycle by
+projecting assembled context and context-engine additions into Codex turn
+reference context, with only the narrow OpenClaw bridge in Codex developer
+instructions. Codex still owns its native thread history and native compactor.
 
 ### Subagent lifecycle (optional)
 
@@ -99,7 +102,13 @@ OpenClaw calls two optional subagent lifecycle hooks:
 
 ### System prompt addition
 
-The `assemble` method can return a `systemPromptAddition` string. OpenClaw prepends this to the system prompt for the run. This lets engines inject dynamic recall guidance, retrieval instructions, or context-aware hints without requiring static workspace files.
+The `assemble` method can return a `systemPromptAddition` string. On
+OpenClaw-assembled prompt surfaces, OpenClaw prepends this to the system prompt
+for the run. On native Codex app-server runs, OpenClaw projects it into the
+turn's quoted reference context instead of Codex developer instructions, so
+retrieval guidance and dynamic memory do not outrank Codex system/developer
+policy. This lets engines inject dynamic recall guidance, retrieval
+instructions, or context-aware hints without requiring static workspace files.
 
 ## The legacy engine
 
@@ -195,7 +204,8 @@ Required members:
   The engine's estimate of total tokens in the assembled context. OpenClaw uses this for compaction threshold decisions and diagnostic reporting.
 </ParamField>
 <ParamField path="systemPromptAddition" type="string">
-  Prepended to the system prompt.
+  Prepended to OpenClaw-assembled system prompts. Projected as turn reference
+  context for native Codex app-server runs.
 </ParamField>
 <ParamField path="promptAuthority" type='"assembled" | "preassembly_may_overflow"'>
   Controls which token estimate the runner uses for preemptive overflow

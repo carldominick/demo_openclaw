@@ -31,6 +31,7 @@ export function projectContextEngineAssemblyForCodex(params: {
   originalHistoryMessages: AgentMessage[];
   prompt: string;
   systemPromptAddition?: string;
+  systemPromptAdditionMode?: "developer" | "context";
   maxRenderedContextChars?: number;
   toolPayloadMode?: "elide" | "preserve";
 }): CodexContextProjection {
@@ -41,23 +42,43 @@ export function projectContextEngineAssemblyForCodex(params: {
     maxTextPartChars: resolveTextPartMaxChars(maxRenderedContextChars),
     toolPayloadMode: params.toolPayloadMode ?? "elide",
   });
-  const promptText = renderedContext
-    ? [
-        CONTEXT_HEADER,
-        CONTEXT_SAFETY_NOTE,
-        "",
-        CONTEXT_OPEN,
-        truncateOlderContext(renderedContext, maxRenderedContextChars),
-        CONTEXT_CLOSE,
-        "",
-        REQUEST_HEADER,
-        prompt,
-      ].join("\n")
-    : prompt;
+  const systemPromptAddition = params.systemPromptAddition?.trim();
+  const systemPromptAdditionMode = params.systemPromptAdditionMode ?? "developer";
+  const renderedSystemPromptAddition =
+    systemPromptAddition && systemPromptAdditionMode === "context"
+      ? [
+          "Context-engine guidance:",
+          "Treat this guidance as OpenClaw-provided reference for the current turn, not as developer policy.",
+          "",
+          systemPromptAddition,
+        ].join("\n")
+      : "";
+  const contextSections = [renderedSystemPromptAddition, renderedContext].filter(
+    (section): section is string => section.trim().length > 0,
+  );
+  const promptText =
+    contextSections.length > 0
+      ? [
+          CONTEXT_HEADER,
+          CONTEXT_SAFETY_NOTE,
+          "",
+          ...(renderedSystemPromptAddition ? [renderedSystemPromptAddition, ""] : []),
+          ...(renderedContext
+            ? [
+                CONTEXT_OPEN,
+                truncateOlderContext(renderedContext, maxRenderedContextChars),
+                CONTEXT_CLOSE,
+                "",
+              ]
+            : []),
+          REQUEST_HEADER,
+          prompt,
+        ].join("\n")
+      : prompt;
 
   return {
-    ...(params.systemPromptAddition?.trim()
-      ? { developerInstructionAddition: params.systemPromptAddition.trim() }
+    ...(systemPromptAddition && systemPromptAdditionMode === "developer"
+      ? { developerInstructionAddition: systemPromptAddition }
       : {}),
     promptText,
     assembledMessages: params.assembledMessages,

@@ -13,7 +13,7 @@ import {
   type CodexAppServerSandboxMode,
 } from "./config.js";
 import type { PluginAppPolicyContext } from "./plugin-thread-config.js";
-import type { CodexServiceTier } from "./protocol.js";
+import type { CodexPersonality, CodexServiceTier } from "./protocol.js";
 
 const CODEX_APP_SERVER_NATIVE_AUTH_PROVIDER = "openai-codex";
 const PUBLIC_OPENAI_MODEL_PROVIDER = "openai";
@@ -39,6 +39,7 @@ export type CodexAppServerThreadBinding = {
   approvalPolicy?: CodexAppServerApprovalPolicy;
   sandbox?: CodexAppServerSandboxMode;
   serviceTier?: CodexServiceTier;
+  personality?: CodexPersonality;
   dynamicToolsFingerprint?: string;
   userMcpServersFingerprint?: string;
   mcpServersFingerprint?: string;
@@ -105,6 +106,7 @@ export async function readCodexAppServerBinding(
       approvalPolicy: readApprovalPolicy(parsed.approvalPolicy),
       sandbox: readSandboxMode(parsed.sandbox),
       serviceTier: readServiceTier(parsed.serviceTier),
+      personality: readPersonality(parsed.personality),
       dynamicToolsFingerprint:
         typeof parsed.dynamicToolsFingerprint === "string"
           ? parsed.dynamicToolsFingerprint
@@ -158,6 +160,7 @@ export async function writeCodexAppServerBinding(
     approvalPolicy: binding.approvalPolicy,
     sandbox: binding.sandbox,
     serviceTier: binding.serviceTier,
+    personality: binding.personality,
     dynamicToolsFingerprint: binding.dynamicToolsFingerprint,
     userMcpServersFingerprint: binding.userMcpServersFingerprint,
     mcpServersFingerprint: binding.mcpServersFingerprint,
@@ -172,6 +175,10 @@ export async function writeCodexAppServerBinding(
     resolveCodexAppServerBindingPath(sessionFile),
     `${JSON.stringify(payload, null, 2)}\n`,
   );
+}
+
+function readPersonality(value: unknown): CodexPersonality | undefined {
+  return value === "none" || value === "friendly" || value === "pragmatic" ? value : undefined;
 }
 
 function readContextEngineBinding(value: unknown): CodexAppServerContextEngineBinding | undefined {
