@@ -893,7 +893,11 @@ function resolveConfiguredFallbackModel(params: {
     providerParams: providerConfig?.params,
     configuredParams: configuredModel?.params,
   });
-  if (!providerConfig && !modelId.startsWith("mock-")) {
+  const hasCustomProviderTransport = Boolean(providerConfig?.baseUrl);
+  if (
+    !modelId.startsWith("mock-") &&
+    (!providerConfig || (!configuredModel && !hasCustomProviderTransport))
+  ) {
     return undefined;
   }
   const fallbackTransport = resolveProviderTransport({
