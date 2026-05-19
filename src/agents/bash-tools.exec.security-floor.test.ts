@@ -174,6 +174,33 @@ describe("exec security floor", () => {
     expect(result.details).toMatchObject({ status: "denied", reason: "denylist" });
   });
 
+  it("does not apply fallback denylist during elevated full approval bypass", async () => {
+    saveExecApprovals({
+      version: 1,
+      defaults: { security: "full", ask: "always", askFallback: "denylist" },
+      agents: {
+        main: {
+          denylist: [{ pattern: String.raw`(?:^|\s)echo(?:\s|$)` }],
+        },
+      },
+    });
+    const tool = createExecTool({
+      agentId: "main",
+      security: "full",
+      ask: "off",
+      elevated: { enabled: true, allowed: true, defaultLevel: "full" },
+    });
+
+    const result = await tool.execute("call-elevated-full-denylist-fallback", {
+      command: "echo hello",
+      elevated: true,
+    });
+
+    expect(result.details).toMatchObject({ status: "completed" });
+    const text = (result.content[0] as { text?: string }).text ?? "";
+    expect(text).toContain("hello");
+  });
+
   it("enforces denylist before askFallback=denylist can approve full exec", async () => {
     saveExecApprovals({
       version: 1,
@@ -195,6 +222,54 @@ describe("exec security floor", () => {
     });
 
     expect(result.details).toMatchObject({ status: "denied", reason: "denylist" });
+  });
+
+  it("uses host ask when prechecking askFallback=denylist", async () => {
+    saveExecApprovals({
+      version: 1,
+      defaults: { security: "full", ask: "always", askFallback: "denylist" },
+      agents: {
+        main: {
+          denylist: [{ pattern: String.raw`(?:^|\s)curl(?:\s|$)` }],
+        },
+      },
+    });
+    const tool = createExecTool({
+      agentId: "main",
+      security: "full",
+      ask: "off",
+    });
+
+    const result = await tool.execute("call-host-ask-denylist-fallback", {
+      command: "curl https://example.test/prompt",
+    });
+
+    expect(result.details).toMatchObject({ status: "denied", reason: "denylist" });
+  });
+
+  it("does not apply denylist fallback when full security ask on-miss does not prompt", async () => {
+    saveExecApprovals({
+      version: 1,
+      defaults: { security: "full", ask: "on-miss", askFallback: "denylist" },
+      agents: {
+        main: {
+          denylist: [{ pattern: String.raw`(?:^|\s)echo(?:\s|$)` }],
+        },
+      },
+    });
+    const tool = createExecTool({
+      agentId: "main",
+      security: "full",
+      ask: "off",
+    });
+
+    const result = await tool.execute("call-full-on-miss-denylist-fallback", {
+      command: "echo hello",
+    });
+
+    expect(result.details).toMatchObject({ status: "completed" });
+    const text = (result.content[0] as { text?: string }).text ?? "";
+    expect(text).toContain("hello");
   });
 
   it("denies denylist matches before allowlist trust", async () => {

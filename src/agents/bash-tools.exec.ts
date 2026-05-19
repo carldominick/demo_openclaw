@@ -1575,11 +1575,22 @@ export function createExecTool(
         host === "sandbox"
           ? configuredSecurity
           : minSecurity(configuredSecurity, resolvedApprovalsForDenylist.agent.security);
+      const hostAskForDenylist = bypassApprovals
+        ? "off"
+        : host === "sandbox"
+          ? ask
+          : maxAsk(ask, resolvedApprovalsForDenylist.agent.ask);
+      const askFallbackForDenylist = minSecurity(
+        hostSecurityForDenylist,
+        resolvedApprovalsForDenylist.agent.askFallback,
+      );
       const shouldEvaluateFallbackDenylist =
         hostSecurityForDenylist === "full" &&
-        ask !== "off" &&
-        resolvedApprovalsForDenylist.agent.askFallback === "denylist";
-      if (shouldEvaluateExecDenylist(hostSecurityForDenylist) || shouldEvaluateFallbackDenylist) {
+        hostAskForDenylist === "always" &&
+        askFallbackForDenylist === "denylist";
+      const denylistFallbackPrechecked =
+        shouldEvaluateExecDenylist(hostSecurityForDenylist) || shouldEvaluateFallbackDenylist;
+      if (denylistFallbackPrechecked) {
         const denyDecision = evaluateExecDenylist({
           command: params.command,
           denylist: resolvedApprovalsForDenylist.denylist,
@@ -1630,6 +1641,8 @@ export function createExecTool(
           notifySessionKey,
           notifyOnExit,
           trustedSafeBinDirs,
+          denylistFallbackPrechecked,
+          denylistFallbackDenylist: resolvedApprovalsForDenylist.denylist,
         });
       }
 
@@ -1670,6 +1683,7 @@ export function createExecTool(
           maxOutput,
           pendingMaxOutput,
           trustedSafeBinDirs,
+          denylistFallbackPrechecked,
         });
         if (gatewayResult.pendingResult) {
           return gatewayResult.pendingResult;
