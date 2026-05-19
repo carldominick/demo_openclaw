@@ -376,7 +376,7 @@ const ModelProviderLocalServiceSchema = z
 
 const ModelProviderSchema = z
   .object({
-    baseUrl: z.string().min(1),
+    baseUrl: z.string().min(1).optional(),
     apiKey: SecretInputSchema.optional().register(sensitive),
     auth: z
       .union([z.literal("api-key"), z.literal("aws-sdk"), z.literal("oauth"), z.literal("token")])
@@ -393,9 +393,17 @@ const ModelProviderSchema = z
     headers: z.record(z.string(), SecretInputSchema.register(sensitive)).optional(),
     authHeader: z.boolean().optional(),
     request: ConfiguredModelProviderRequestSchema,
-    models: z.array(ModelDefinitionSchema),
+    models: z.array(ModelDefinitionSchema).optional(),
   })
   .strict();
+
+function hasFullModelProviderDeclaration(provider: z.infer<typeof ModelProviderSchema>): boolean {
+  return Boolean(provider.baseUrl && provider.models);
+}
+
+function isPartialModelProviderDeclaration(provider: z.infer<typeof ModelProviderSchema>): boolean {
+  return Boolean(provider.baseUrl || provider.models);
+}
 
 const ModelPricingConfigSchema = z
   .object({
@@ -411,6 +419,30 @@ export const ModelsConfigSchema = z
     pricing: ModelPricingConfigSchema,
   })
   .strict()
+  .superRefine((models, ctx) => {
+    for (const [providerId, provider] of Object.entries(models.providers ?? {})) {
+      if (
+        hasFullModelProviderDeclaration(provider) ||
+        !isPartialModelProviderDeclaration(provider)
+      ) {
+        continue;
+      }
+      if (!provider.baseUrl) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Model provider declarations must set baseUrl.",
+          path: ["providers", providerId, "baseUrl"],
+        });
+      }
+      if (!provider.models) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Model provider declarations must set models.",
+          path: ["providers", providerId, "models"],
+        });
+      }
+    }
+  })
   .optional();
 
 const VisibleRepliesValueSchema = z.enum(["automatic", "message_tool"]);
