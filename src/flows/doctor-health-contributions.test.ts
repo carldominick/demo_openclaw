@@ -40,9 +40,13 @@ vi.mock("../terminal/note.js", () => ({
   note: mocks.note,
 }));
 
-vi.mock("../version.js", () => ({
-  VERSION: "2026.5.2-test",
-}));
+vi.mock("../version.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../version.js")>();
+  return {
+    ...actual,
+    VERSION: "2026.5.2-test",
+  };
+});
 
 vi.mock("../config/config.js", () => ({
   CONFIG_PATH: "/tmp/fake-openclaw.json",
@@ -58,9 +62,13 @@ vi.mock("../config/logging.js", () => ({
   logConfigUpdated: mocks.logConfigUpdated,
 }));
 
-vi.mock("../utils.js", () => ({
-  shortenHomePath: mocks.shortenHomePath,
-}));
+vi.mock("../utils.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../utils.js")>();
+  return {
+    ...actual,
+    shortenHomePath: mocks.shortenHomePath,
+  };
+});
 
 vi.mock("../cli/command-format.js", () => ({
   formatCliCommand: mocks.formatCliCommand,
