@@ -124,8 +124,8 @@ agent's own entries. Denylist entries always win over allowlist and
 
 ## Default curl and wget rule
 
-New and migrated approvals files receive a normal wildcard denylist rule for
-`curl` and `wget`:
+New approvals files receive a normal wildcard denylist rule for `curl` and
+`wget`:
 
 ```json
 {
@@ -147,7 +147,13 @@ OpenClaw records that it has applied built-in defaults with:
 }
 ```
 
-After that marker exists, OpenClaw does not re-add the default curl/wget rule if
+When an existing approvals file is normalized during upgrade, OpenClaw records
+the same marker but does not add the default curl/wget rule. This preserves
+operator-edited approval files. Add the wildcard rule manually if you want an
+upgraded file to block curl/wget, or remove it from new files if your deployment
+intentionally permits those tools.
+
+After the marker exists, OpenClaw does not re-add the default curl/wget rule if
 you delete it.
 
 ## Rule format
