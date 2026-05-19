@@ -8,6 +8,7 @@ const createSlackDraftStreamMock = vi.fn();
 const deliverRepliesMock = vi.fn(async () => {});
 const finalizeSlackPreviewEditMock = vi.fn(async () => {});
 const postMessageMock = vi.fn(async () => ({ ok: true, ts: "171234.999" }));
+const chatUpdateMock = vi.fn(async () => ({ ok: true, ts: "171234.999" }));
 const recordInboundSessionMock = vi.fn(async () => undefined);
 const updateLastRouteMock = vi.fn(async () => {});
 const appendSlackStreamMock = vi.fn(async () => {});
@@ -40,8 +41,11 @@ let capturedReplyOptions:
   | {
       disableBlockStreaming?: boolean;
       suppressDefaultToolProgressMessages?: boolean;
+      onAssistantMessageStart?: () => Promise<void> | void;
+      onReasoningEnd?: () => Promise<void> | void;
       onItemEvent?: (payload: {
         kind?: string;
+        itemId?: string;
         progressText?: string;
         summary?: string;
         title?: string;
@@ -49,6 +53,14 @@ let capturedReplyOptions:
         phase?: string;
         status?: string;
         meta?: string;
+      }) => Promise<void> | void;
+      onToolStart?: (payload: {
+        itemId?: string;
+        toolCallId?: string;
+        name: string;
+        phase?: string;
+        args?: Record<string, unknown>;
+        detailMode?: "explain" | "raw";
       }) => Promise<void> | void;
       onPartialReply?: (payload: { text: string }) => Promise<void> | void;
     }
@@ -102,6 +114,7 @@ let mockedProgressEvents: string[] = [];
 let mockedReplyOptionEvents: Array<
   | {
       kind: "item";
+      itemId?: string;
       itemKind?: string;
       progressText?: string;
       summary?: string;
@@ -111,7 +124,19 @@ let mockedReplyOptionEvents: Array<
       status?: string;
       meta?: string;
     }
+  | {
+      kind: "tool_start";
+      itemId?: string;
+      toolCallId?: string;
+      name: string;
+      phase?: string;
+      args?: Record<string, unknown>;
+      detailMode?: "explain" | "raw";
+    }
+  | { kind: "concurrent_items"; progressTexts: string[] }
   | { kind: "partial"; text: string }
+  | { kind: "assistant_start" }
+  | { kind: "reasoning_end" }
 > = [];
 
 function requireCapturedTyping() {
@@ -171,6 +196,16 @@ function expectDeliverReplyCall(index: number, text: string, fields?: Record<str
 const noop = () => {};
 const noopAsync = async () => {};
 
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+  return { promise, resolve, reject };
+}
+
 function createDraftStreamStub() {
   return {
     update: vi.fn(),
@@ -179,7 +214,7 @@ function createDraftStreamStub() {
     discardPending: noopAsync,
     seal: noopAsync,
     stop: noop,
-    forceNewMessage: noop,
+    forceNewMessage: vi.fn(),
     messageId: () => "171234.567",
     channelId: () => "C123",
   };
@@ -226,7 +261,7 @@ function createPreparedSlackMessage(params?: {
       cfg: params?.cfg ?? {},
       runtime: {},
       botToken: "xoxb-test",
-      app: { client: { chat: { postMessage: postMessageMock } } },
+      app: { client: { chat: { postMessage: postMessageMock, update: chatUpdateMock } } },
       teamId: "T1",
       botUserId: "U_OPENCLAW",
       botId: "B_OPENCLAW",
@@ -370,6 +405,9 @@ vi.mock("openclaw/plugin-sdk/channel-streaming", () => ({
       };
     },
     params: {
+      event?: string;
+      itemId?: string;
+      toolCallId?: string;
       itemKind?: string;
       progressText?: string;
       summary?: string;
@@ -377,6 +415,20 @@ vi.mock("openclaw/plugin-sdk/channel-streaming", () => ({
       name?: string;
     },
   ) => {
+    if (params.event === "tool") {
+      const text = params.name;
+      return text
+        ? {
+            kind: "tool",
+            ...((params.itemId ?? params.toolCallId)
+              ? { id: params.itemId ?? params.toolCallId }
+              : {}),
+            text,
+            label: params.name ?? "Tool",
+            toolName: params.name,
+          }
+        : undefined;
+    }
     if (
       (entry.streaming?.progress?.commandText ?? entry.streaming?.preview?.commandText) ===
         "status" &&
@@ -468,6 +520,19 @@ vi.mock("openclaw/plugin-sdk/channel-streaming", () => ({
   resolveChannelProgressDraftMaxLines: (entry?: {
     streaming?: { progress?: { maxLines?: number } };
   }) => entry?.streaming?.progress?.maxLines ?? 8,
+  resolveChannelProgressDraftMaxLineChars: (entry?: {
+    streaming?: { progress?: { maxLineChars?: number } };
+  }) => entry?.streaming?.progress?.maxLineChars,
+  resolveChannelProgressDraftLabel: (params: {
+    entry?: { streaming?: { progress?: { label?: string | false } } };
+    seed?: { label?: string };
+  }) => {
+    const configured = params.entry?.streaming?.progress?.label;
+    return configured === false ? undefined : (configured ?? params.seed?.label ?? "Thinking");
+  },
+  resolveChannelProgressDraftConfig: (entry?: {
+    streaming?: { progress?: { label?: string | false } };
+  }) => entry?.streaming?.progress ?? {},
   mergeChannelProgressDraftLine: <TLine extends string | { id?: string; text: string }>(
     lines: TLine[],
     line: TLine,
@@ -696,8 +761,11 @@ vi.mock("../reply.runtime.js", () => ({
     replyOptions?: {
       disableBlockStreaming?: boolean;
       suppressDefaultToolProgressMessages?: boolean;
+      onAssistantMessageStart?: () => Promise<void> | void;
+      onReasoningEnd?: () => Promise<void> | void;
       onItemEvent?: (payload: {
         kind?: string;
+        itemId?: string;
         progressText?: string;
         summary?: string;
         title?: string;
@@ -705,6 +773,14 @@ vi.mock("../reply.runtime.js", () => ({
         phase?: string;
         status?: string;
         meta?: string;
+      }) => Promise<void> | void;
+      onToolStart?: (payload: {
+        itemId?: string;
+        toolCallId?: string;
+        name: string;
+        phase?: string;
+        args?: Record<string, unknown>;
+        detailMode?: "explain" | "raw";
       }) => Promise<void> | void;
       onPartialReply?: (payload: { text: string }) => Promise<void> | void;
     };
@@ -730,6 +806,7 @@ vi.mock("../reply.runtime.js", () => ({
         if (entry.kind === "item") {
           await params.replyOptions?.onItemEvent?.({
             kind: entry.itemKind,
+            itemId: entry.itemId,
             progressText: entry.progressText,
             summary: entry.summary,
             title: entry.title,
@@ -738,8 +815,27 @@ vi.mock("../reply.runtime.js", () => ({
             status: entry.status,
             meta: entry.meta,
           });
-        } else {
+        } else if (entry.kind === "tool_start") {
+          await params.replyOptions?.onToolStart?.({
+            itemId: entry.itemId,
+            toolCallId: entry.toolCallId,
+            name: entry.name,
+            phase: entry.phase,
+            args: entry.args,
+            detailMode: entry.detailMode,
+          });
+        } else if (entry.kind === "concurrent_items") {
+          await Promise.all(
+            entry.progressTexts.map((progressText) =>
+              params.replyOptions?.onItemEvent?.({ progressText }),
+            ),
+          );
+        } else if (entry.kind === "partial") {
           await params.replyOptions?.onPartialReply?.({ text: entry.text });
+        } else if (entry.kind === "assistant_start") {
+          await params.replyOptions?.onAssistantMessageStart?.();
+        } else {
+          await params.replyOptions?.onReasoningEnd?.();
         }
       }
     } else {
@@ -775,6 +871,7 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     deliverRepliesMock.mockReset();
     finalizeSlackPreviewEditMock.mockReset();
     postMessageMock.mockClear();
+    chatUpdateMock.mockClear();
     recordInboundSessionMock.mockReset();
     updateLastRouteMock.mockReset();
     appendSlackStreamMock.mockReset();
@@ -1308,6 +1405,523 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
     );
   });
 
+  it("renders rich status-final progress drafts as legacy Slack section blocks and finalizes once", async () => {
+    const draftStream = {
+      ...createDraftStreamStub(),
+      flush: vi.fn(noopAsync),
+      clear: vi.fn(noopAsync),
+      discardPending: vi.fn(noopAsync),
+      seal: vi.fn(noopAsync),
+    };
+    createSlackDraftStreamMock.mockReturnValueOnce(draftStream);
+    finalizeSlackPreviewEditMock.mockResolvedValueOnce(undefined);
+    mockedSlackStreamingMode = "progress";
+    mockedSlackDraftMode = "status_final";
+    mockedDispatchSequence = [{ kind: "final", payload: { text: FINAL_REPLY_TEXT } }];
+    mockedReplyOptionEvents = [
+      { kind: "item", progressText: "tool one" },
+      { kind: "partial", text: "partial answer" },
+      { kind: "item", progressText: "tool two" },
+    ];
+
+    await dispatchPreparedSlackMessage(
+      createPreparedSlackMessage({
+        accountConfig: { streaming: { progress: { label: "Shelling", render: "rich" } } },
+      }),
+    );
+
+    expect(draftStream.update).toHaveBeenLastCalledWith({
+      text: ["Shelling", "• tool one", "• tool two"].join("\n"),
+      blocks: [
+        {
+          type: "section",
+          text: { type: "mrkdwn", text: "*Shelling*" },
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
+          ],
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
+          ],
+        },
+      ],
+    });
+    expectMockCallArgFields(finalizeSlackPreviewEditMock, 0, "preview edit params", {
+      channelId: "C123",
+      messageId: "171234.567",
+      text: FINAL_REPLY_TEXT,
+    });
+    expect(deliverRepliesMock).not.toHaveBeenCalled();
+    expect(draftStream.clear).not.toHaveBeenCalled();
+  });
+
+  it("keeps unlabeled rich Slack progress drafts as legacy section blocks", async () => {
+    const draftStream = {
+      ...createDraftStreamStub(),
+      flush: vi.fn(noopAsync),
+      clear: vi.fn(noopAsync),
+      discardPending: vi.fn(noopAsync),
+      seal: vi.fn(noopAsync),
+    };
+    createSlackDraftStreamMock.mockReturnValueOnce(draftStream);
+    finalizeSlackPreviewEditMock.mockResolvedValueOnce(undefined);
+    mockedSlackStreamingMode = "progress";
+    mockedSlackDraftMode = "status_final";
+    mockedDispatchSequence = [{ kind: "final", payload: { text: FINAL_REPLY_TEXT } }];
+    mockedReplyOptionEvents = [
+      { kind: "item", progressText: "tool one" },
+      { kind: "partial", text: "partial answer" },
+      { kind: "item", progressText: "tool two" },
+    ];
+
+    await dispatchPreparedSlackMessage(
+      createPreparedSlackMessage({
+        accountConfig: { streaming: { progress: { render: "rich" } } },
+      }),
+    );
+
+    expect(draftStream.update).toHaveBeenLastCalledWith({
+      text: ["Thinking", "• tool one", "• tool two"].join("\n"),
+      blocks: [
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
+          ],
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
+          ],
+        },
+      ],
+    });
+    expect(finalizeSlackPreviewEditMock).toHaveBeenCalledTimes(1);
+    expect(deliverRepliesMock).toHaveBeenCalledTimes(1);
+    expectDeliverReplyCall(0, FINAL_REPLY_TEXT);
+  });
+
+  it("mandatory E2E: streams native Slack progress with the newest meaningful plan title when no explicit label exists", async () => {
+    mockedNativeStreaming = true;
+    mockedSlackStreamingMode = "progress";
+    mockedSlackDraftMode = "status_final";
+    mockedDispatchSequence = [{ kind: "final", payload: { text: FINAL_REPLY_TEXT } }];
+    mockedReplyOptionEvents = [
+      { kind: "item", progressText: "tool one" },
+      { kind: "item", progressText: "tool two" },
+      { kind: "item", progressText: "tool three" },
+    ];
+
+    await dispatchPreparedSlackMessage(
+      createPreparedSlackMessage({
+        accountConfig: { streaming: { mode: "progress", progress: { render: "rich" } } },
+      }),
+    );
+
+    expect(createSlackDraftStreamMock).not.toHaveBeenCalled();
+    expect(startSlackStreamMock).not.toHaveBeenCalled();
+    expect(postMessageMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(postMessageMock, 0, "Slack native progress post", {
+      channel: "C123",
+      thread_ts: THREAD_TS,
+    });
+    expect(
+      requireRecord(requireMockCall(postMessageMock, 0, "progress post")[0], "progress post")
+        .blocks,
+    ).toEqual([
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "tool one",
+        tasks: [{ task_id: "item_1", title: "tool one", status: "in_progress" }],
+      },
+    ]);
+    expect(chatUpdateMock).toHaveBeenCalledTimes(3);
+    expect(
+      requireRecord(requireMockCall(chatUpdateMock, 0, "progress update")[0], "progress update")
+        .blocks,
+    ).toEqual([
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "tool two",
+        tasks: [
+          { task_id: "item_1", title: "tool one", status: "in_progress" },
+          { task_id: "item_2", title: "tool two", status: "in_progress" },
+        ],
+      },
+    ]);
+    expect(
+      requireRecord(
+        requireMockCall(chatUpdateMock, 2, "final progress update")[0],
+        "progress update",
+      ).blocks,
+    ).toEqual([
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "tool three",
+        tasks: [
+          { task_id: "item_1", title: "tool one", status: "complete" },
+          { task_id: "item_2", title: "tool two", status: "complete" },
+          { task_id: "item_3", title: "tool three", status: "complete" },
+        ],
+      },
+    ]);
+    expect(appendSlackStreamMock).not.toHaveBeenCalled();
+    expect(stopSlackStreamMock).not.toHaveBeenCalled();
+    expect(deliverRepliesMock).toHaveBeenCalledTimes(1);
+    expectDeliverReplyCall(0, FINAL_REPLY_TEXT);
+  });
+
+  it("starts native Slack progress on a single tool item before final text and completes it once", async () => {
+    mockedNativeStreaming = true;
+    mockedSlackStreamingMode = "progress";
+    mockedSlackDraftMode = "status_final";
+    mockedDispatchSequence = [{ kind: "final", payload: { text: FINAL_REPLY_TEXT } }];
+    mockedReplyOptionEvents = [{ kind: "item", progressText: "slow tool" }];
+
+    await dispatchPreparedSlackMessage(
+      createPreparedSlackMessage({
+        accountConfig: { streaming: { mode: "progress", progress: { render: "rich" } } },
+      }),
+    );
+
+    expect(createSlackDraftStreamMock).not.toHaveBeenCalled();
+    expect(startSlackStreamMock).not.toHaveBeenCalled();
+    expect(postMessageMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(postMessageMock, 0, "native progress post", {
+      channel: "C123",
+      thread_ts: THREAD_TS,
+      blocks: [
+        {
+          type: "plan",
+          block_id: "plan-id",
+          title: "slow tool",
+          tasks: [{ task_id: "item_1", title: "slow tool", status: "in_progress" }],
+        },
+      ],
+    });
+    expect(chatUpdateMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(chatUpdateMock, 0, "native progress update", {
+      channel: "C123",
+      ts: "171234.999",
+      blocks: [
+        {
+          type: "plan",
+          block_id: "plan-id",
+          title: "slow tool",
+          tasks: [{ task_id: "item_1", title: "slow tool", status: "complete" }],
+        },
+      ],
+    });
+    expect(postMessageMock.mock.invocationCallOrder[0]).toBeLessThan(
+      chatUpdateMock.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(appendSlackStreamMock).not.toHaveBeenCalled();
+    expect(stopSlackStreamMock).not.toHaveBeenCalled();
+    expect(deliverRepliesMock).toHaveBeenCalledTimes(1);
+    expectDeliverReplyCall(0, FINAL_REPLY_TEXT);
+  });
+
+  it("starts native Slack progress from the first running tool callback before final text", async () => {
+    mockedNativeStreaming = true;
+    mockedSlackStreamingMode = "progress";
+    mockedSlackDraftMode = "status_final";
+    mockedDispatchSequence = [{ kind: "final", payload: { text: FINAL_REPLY_TEXT } }];
+    mockedReplyOptionEvents = [
+      {
+        kind: "tool_start",
+        itemId: "exec-call-1",
+        toolCallId: "tool-call-1",
+        name: "bash",
+        phase: "start",
+      },
+    ];
+
+    await dispatchPreparedSlackMessage(
+      createPreparedSlackMessage({
+        accountConfig: { streaming: { mode: "progress", progress: { render: "rich" } } },
+      }),
+    );
+
+    expect(createSlackDraftStreamMock).not.toHaveBeenCalled();
+    expect(startSlackStreamMock).not.toHaveBeenCalled();
+    expect(postMessageMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(postMessageMock, 0, "Slack native progress post", {
+      channel: "C123",
+      thread_ts: THREAD_TS,
+    });
+    expect(
+      requireRecord(requireMockCall(postMessageMock, 0, "progress post")[0], "progress post")
+        .blocks,
+    ).toEqual([
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "bash",
+        tasks: [
+          {
+            task_id: expect.stringMatching(/^exec_call_1_[a-f0-9]{8}$/),
+            title: "bash",
+            status: "in_progress",
+          },
+        ],
+      },
+    ]);
+    expectMockCallArgFields(chatUpdateMock, 0, "final native progress update", {
+      blocks: [
+        {
+          type: "plan",
+          block_id: "plan-id",
+          title: "bash",
+          tasks: [
+            {
+              task_id: expect.stringMatching(/^exec_call_1_[a-f0-9]{8}$/),
+              title: "bash",
+              status: "complete",
+            },
+          ],
+        },
+      ],
+    });
+    expect(postMessageMock.mock.invocationCallOrder[0]).toBeLessThan(
+      chatUpdateMock.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(appendSlackStreamMock).not.toHaveBeenCalled();
+    expect(deliverRepliesMock).toHaveBeenCalledTimes(1);
+    expectDeliverReplyCall(0, FINAL_REPLY_TEXT);
+  });
+
+  it("marks native Slack progress tasks as error when final text is an error", async () => {
+    mockedNativeStreaming = true;
+    mockedSlackStreamingMode = "progress";
+    mockedSlackDraftMode = "status_final";
+    mockedDispatchSequence = [{ kind: "final", payload: { text: "tool failed", isError: true } }];
+    mockedReplyOptionEvents = [{ kind: "item", progressText: "failing tool" }];
+
+    await dispatchPreparedSlackMessage(
+      createPreparedSlackMessage({
+        accountConfig: { streaming: { mode: "progress", progress: { render: "rich" } } },
+      }),
+    );
+
+    expect(postMessageMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(postMessageMock, 0, "native progress post", {
+      blocks: [
+        {
+          type: "plan",
+          block_id: "plan-id",
+          title: "failing tool",
+          tasks: [{ task_id: "item_1", title: "failing tool", status: "in_progress" }],
+        },
+      ],
+    });
+    expect(chatUpdateMock).toHaveBeenCalledTimes(1);
+    expectMockCallArgFields(chatUpdateMock, 0, "final native progress update", {
+      blocks: [
+        {
+          type: "plan",
+          block_id: "plan-id",
+          title: "failing tool",
+          tasks: [{ task_id: "item_1", title: "failing tool", status: "error" }],
+        },
+      ],
+    });
+    expect(deliverRepliesMock).toHaveBeenCalledTimes(1);
+    const deliverParams = requireRecord(
+      requireMockCall(deliverRepliesMock, 0, "deliver replies")[0],
+      "deliver replies params",
+    );
+    expectRecordFields(deliverParams, { replyThreadTs: THREAD_TS });
+    expect(deliverParams.replies).toEqual([{ text: "tool failed", isError: true }]);
+  });
+
+  it("completes a native Slack progress plan even when no final text is sent", async () => {
+    mockedNativeStreaming = true;
+    mockedSlackStreamingMode = "progress";
+    mockedSlackDraftMode = "status_final";
+    mockedDispatchSequence = [];
+    mockedReplyOptionEvents = [
+      { kind: "concurrent_items", progressTexts: ["tool one", "tool two", "tool three"] },
+    ];
+    await dispatchPreparedSlackMessage(
+      createPreparedSlackMessage({
+        accountConfig: { streaming: { mode: "progress", progress: { render: "rich" } } },
+      }),
+    );
+
+    expect(startSlackStreamMock).not.toHaveBeenCalled();
+    expect(appendSlackStreamMock).not.toHaveBeenCalled();
+    expect(postMessageMock).toHaveBeenCalledTimes(1);
+    expect(
+      requireRecord(requireMockCall(postMessageMock, 0, "progress post")[0], "progress post")
+        .blocks,
+    ).toEqual([
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "tool one",
+        tasks: [{ task_id: "item_1", title: "tool one", status: "in_progress" }],
+      },
+    ]);
+    expect(chatUpdateMock).toHaveBeenCalledTimes(3);
+    expect(
+      requireRecord(requireMockCall(chatUpdateMock, 1, "progress update")[0], "progress update")
+        .blocks,
+    ).toEqual([
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "tool three",
+        tasks: [
+          { task_id: "item_1", title: "tool one", status: "in_progress" },
+          { task_id: "item_2", title: "tool two", status: "in_progress" },
+          { task_id: "item_3", title: "tool three", status: "in_progress" },
+        ],
+      },
+    ]);
+    expect(
+      requireRecord(
+        requireMockCall(chatUpdateMock, 2, "final progress update")[0],
+        "progress update",
+      ).blocks,
+    ).toEqual([
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "tool three",
+        tasks: [
+          { task_id: "item_1", title: "tool one", status: "complete" },
+          { task_id: "item_2", title: "tool two", status: "complete" },
+          { task_id: "item_3", title: "tool three", status: "complete" },
+        ],
+      },
+    ]);
+    expect(deliverRepliesMock).not.toHaveBeenCalled();
+    expect(stopSlackStreamMock).not.toHaveBeenCalled();
+  });
+
+  it("mandatory E2E: preserves an explicit configured native Slack progress plan title", async () => {
+    mockedNativeStreaming = true;
+    mockedSlackStreamingMode = "progress";
+    mockedSlackDraftMode = "status_final";
+    mockedDispatchSequence = [{ kind: "final", payload: { text: FINAL_REPLY_TEXT } }];
+    mockedReplyOptionEvents = [
+      { kind: "item", progressText: "tool one" },
+      { kind: "item", progressText: "tool two" },
+      { kind: "item", progressText: "tool three" },
+    ];
+
+    await dispatchPreparedSlackMessage(
+      createPreparedSlackMessage({
+        accountConfig: {
+          streaming: { mode: "progress", progress: { label: "Shelling", render: "rich" } },
+        },
+      }),
+    );
+
+    expect(createSlackDraftStreamMock).not.toHaveBeenCalled();
+    expect(startSlackStreamMock).not.toHaveBeenCalled();
+    expect(postMessageMock).toHaveBeenCalledTimes(1);
+    expect(
+      requireRecord(requireMockCall(postMessageMock, 0, "progress post")[0], "progress post")
+        .blocks,
+    ).toEqual([
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "Shelling",
+        tasks: [{ task_id: "item_1", title: "tool one", status: "in_progress" }],
+      },
+    ]);
+    expect(chatUpdateMock).toHaveBeenCalledTimes(3);
+    expect(
+      requireRecord(
+        requireMockCall(chatUpdateMock, 2, "final progress update")[0],
+        "progress update",
+      ).blocks,
+    ).toEqual([
+      {
+        type: "plan",
+        block_id: "plan-id",
+        title: "Shelling",
+        tasks: [
+          { task_id: "item_1", title: "tool one", status: "complete" },
+          { task_id: "item_2", title: "tool two", status: "complete" },
+          { task_id: "item_3", title: "tool three", status: "complete" },
+        ],
+      },
+    ]);
+    expect(appendSlackStreamMock).not.toHaveBeenCalled();
+    expect(deliverRepliesMock).toHaveBeenCalledTimes(1);
+    expectDeliverReplyCall(0, FINAL_REPLY_TEXT);
+  });
+
+  it("preserves the last rich Slack progress lines after a draft boundary status update", async () => {
+    const draftStream = {
+      ...createDraftStreamStub(),
+      flush: vi.fn(noopAsync),
+      clear: vi.fn(noopAsync),
+      discardPending: vi.fn(noopAsync),
+      seal: vi.fn(noopAsync),
+    };
+    createSlackDraftStreamMock.mockReturnValueOnce(draftStream);
+    finalizeSlackPreviewEditMock.mockResolvedValueOnce(undefined);
+    mockedSlackStreamingMode = "progress";
+    mockedSlackDraftMode = "status_final";
+    mockedDispatchSequence = [{ kind: "final", payload: { text: FINAL_REPLY_TEXT } }];
+    mockedReplyOptionEvents = [
+      { kind: "item", progressText: "tool one" },
+      { kind: "item", progressText: "tool two" },
+      { kind: "assistant_start" },
+      { kind: "partial", text: "partial answer" },
+    ];
+
+    await dispatchPreparedSlackMessage(
+      createPreparedSlackMessage({
+        accountConfig: { streaming: { progress: { label: "Shelling", render: "rich" } } },
+      }),
+    );
+
+    expect(draftStream.forceNewMessage).toHaveBeenCalledTimes(1);
+    expect(draftStream.update).toHaveBeenLastCalledWith({
+      text: ["Shelling", "• tool one", "• tool two"].join("\n"),
+      blocks: [
+        {
+          type: "section",
+          text: { type: "mrkdwn", text: "*Shelling*" },
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
+          ],
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
+          ],
+        },
+      ],
+    });
+    expect(finalizeSlackPreviewEditMock).toHaveBeenCalledTimes(1);
+    expect(deliverRepliesMock).not.toHaveBeenCalled();
+  });
+
   it("can hide raw Slack command progress text by config", async () => {
     const draftStream = createDraftStreamStub();
     createSlackDraftStreamMock.mockReturnValueOnce(draftStream);
@@ -1373,6 +1987,54 @@ describe("dispatchPreparedSlackMessage preview fallback", () => {
 
     expect(capturedReplyOptions?.suppressDefaultToolProgressMessages).toBe(true);
     expect(draftStream.update).not.toHaveBeenCalled();
+  });
+
+  it("preserves hidden-title rich Slack progress drafts when the label is hidden", async () => {
+    const draftStream = {
+      ...createDraftStreamStub(),
+      flush: vi.fn(noopAsync),
+      clear: vi.fn(noopAsync),
+      discardPending: vi.fn(noopAsync),
+      seal: vi.fn(noopAsync),
+    };
+    createSlackDraftStreamMock.mockReturnValueOnce(draftStream);
+    finalizeSlackPreviewEditMock.mockResolvedValueOnce(undefined);
+    mockedSlackStreamingMode = "progress";
+    mockedSlackDraftMode = "status_final";
+    mockedDispatchSequence = [{ kind: "final", payload: { text: FINAL_REPLY_TEXT } }];
+    mockedReplyOptionEvents = [
+      { kind: "item", progressText: "tool one" },
+      { kind: "partial", text: "partial answer" },
+      { kind: "item", progressText: "tool two" },
+    ];
+
+    await dispatchPreparedSlackMessage(
+      createPreparedSlackMessage({
+        accountConfig: { streaming: { progress: { label: false, render: "rich" } } },
+      }),
+    );
+
+    expect(draftStream.update).toHaveBeenLastCalledWith({
+      text: ["• tool one", "• tool two"].join("\n"),
+      blocks: [
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
+          ],
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: "• *Update*" },
+            { type: "mrkdwn", text: "—" },
+          ],
+        },
+      ],
+    });
+    expect(finalizeSlackPreviewEditMock).toHaveBeenCalledTimes(1);
+    expect(deliverRepliesMock).not.toHaveBeenCalled();
   });
 
   it("suppresses standalone Slack tool progress when partial preview lines are disabled", async () => {
