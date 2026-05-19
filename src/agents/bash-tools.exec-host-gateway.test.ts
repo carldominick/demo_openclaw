@@ -9,6 +9,16 @@ type SendExecApprovalFollowupResult =
 type BuildExecApprovalFollowupTargetMock = (
   value: ExecApprovalFollowupTarget,
 ) => ExecApprovalFollowupTarget | null;
+type MockExecHostApprovalContext = {
+  approvals: {
+    allowlist: Array<{ pattern: string; source?: string }>;
+    denylist?: Array<{ pattern: string; flags?: string }>;
+    file: { version: number; agents: Record<string, unknown> };
+  };
+  hostSecurity: "deny" | "allowlist" | "denylist" | "full";
+  hostAsk: "off" | "on-miss" | "always";
+  askFallback: "deny" | "allowlist" | "denylist" | "full";
+};
 
 const INLINE_EVAL_HIT = {
   executable: "python3",
@@ -70,12 +80,14 @@ const resolveApprovalDecisionOrUndefinedMock = vi.hoisted(() =>
   vi.fn(async (): Promise<string | null | undefined> => undefined),
 );
 const resolveExecHostApprovalContextMock = vi.hoisted(() =>
-  vi.fn(() => ({
-    approvals: { allowlist: [], file: { version: 1, agents: {} } },
-    hostSecurity: "allowlist",
-    hostAsk: "off",
-    askFallback: "deny",
-  })),
+  vi.fn(
+    (): MockExecHostApprovalContext => ({
+      approvals: { allowlist: [], denylist: [], file: { version: 1, agents: {} } },
+      hostSecurity: "allowlist",
+      hostAsk: "off",
+      askFallback: "deny",
+    }),
+  ),
 );
 const runExecProcessMock = vi.hoisted(() => vi.fn());
 const sendExecApprovalFollowupResultMock = vi.hoisted(() =>
