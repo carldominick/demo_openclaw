@@ -639,26 +639,6 @@ function ensureDenylistIds(
   return changed ? next : denylist;
 }
 
-function mergeDefaultDenylistEntries(
-  denylist: ExecDenylistEntry[] | undefined,
-): ExecDenylistEntry[] {
-  const existing = Array.isArray(denylist) ? denylist : [];
-  const seen = new Set(
-    existing
-      .map((entry) => `${entry.id ?? ""}\n${entry.pattern.trim()}\n${entry.flags?.trim() ?? ""}`)
-      .filter((key) => key.trim().length > 0),
-  );
-  const merged = [...existing];
-  for (const entry of DEFAULT_EXEC_DENYLIST_ENTRIES) {
-    const key = `${entry.id ?? ""}\n${entry.pattern.trim()}\n${entry.flags?.trim() ?? ""}`;
-    if (!seen.has(key)) {
-      merged.push({ ...entry });
-      seen.add(key);
-    }
-  }
-  return merged;
-}
-
 function stripAllowlistCommandText(
   allowlist: ExecAllowlistEntry[] | undefined,
 ): ExecAllowlistEntry[] | undefined {
@@ -707,11 +687,6 @@ export function normalizeExecApprovals(file: ExecApprovalsFile): ExecApprovalsFi
   const socketPath = file.socket?.path?.trim();
   const token = file.socket?.token?.trim();
   const agents = { ...file.agents };
-  const denylistDefaultsApplied =
-    file.managedDefaults?.denylistVersion === DEFAULT_DENYLIST_VERSION;
-  if (!denylistDefaultsApplied && !agents["*"]) {
-    agents["*"] = {};
-  }
   const legacyDefault = agents.default;
   if (legacyDefault) {
     const main = agents[DEFAULT_AGENT_ID];
@@ -723,11 +698,7 @@ export function normalizeExecApprovals(file: ExecApprovalsFile): ExecApprovalsFi
     const withIds = ensureAllowlistIds(coerced);
     const allowlist = stripAllowlistCommandText(withIds);
     const coercedDenylist = coerceDenylistEntries(agent.denylist);
-    const withDefaultDenylist =
-      !denylistDefaultsApplied && key === "*"
-        ? mergeDefaultDenylistEntries(coercedDenylist)
-        : coercedDenylist;
-    const denylist = ensureDenylistIds(withDefaultDenylist);
+    const denylist = ensureDenylistIds(coercedDenylist);
     const sanitizedPolicy = sanitizeExecApprovalPolicy(agent);
     const agentChanged =
       allowlist !== agent.allowlist ||

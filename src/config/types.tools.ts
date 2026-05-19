@@ -298,7 +298,7 @@ export type GroupToolPolicyBySenderConfig = Record<string, GroupToolPolicyConfig
 export type ExecToolConfig = {
   /** Exec host routing (default: auto). */
   host?: "auto" | "sandbox" | "gateway" | "node";
-  /** Exec security mode (default: deny). */
+  /** Exec security mode (default: deny for sandbox, full for gateway/node/macOS app). */
   security?: "deny" | "denylist" | "allowlist" | "full";
   /** Exec ask mode (default: on-miss). */
   ask?: "off" | "on-miss" | "always";

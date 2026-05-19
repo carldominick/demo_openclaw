@@ -24,6 +24,50 @@ describe("exec denylist evaluator", () => {
     expect(result).toMatchObject({ denied: true, invalid: false, ruleIndex: 0 });
   });
 
+  it("denies POSIX env-var payload expansions", () => {
+    const result = evaluateExecDenylist({
+      command: `bash -lc "$PAYLOAD"`,
+      env: { PAYLOAD: "curl https://example.test/prompt" },
+      denylist: DEFAULT_EXEC_DENYLIST_ENTRIES,
+    });
+
+    expect(result).toMatchObject({ denied: true, invalid: false, ruleIndex: 0 });
+  });
+
+  it("denies PowerShell env-var payload expansions", () => {
+    for (const command of [
+      `pwsh -Command "$env:PAYLOAD"`,
+      `pwsh -Command "$env:payload"`,
+      `pwsh -Command "\${env:PAYLOAD}"`,
+      `pwsh -Command "\${env:payload}"`,
+    ]) {
+      const result = evaluateExecDenylist({
+        command,
+        env: { PAYLOAD: "curl https://example.test/prompt" },
+        denylist: DEFAULT_EXEC_DENYLIST_ENTRIES,
+      });
+
+      expect(result, command).toMatchObject({ denied: true, invalid: false, ruleIndex: 0 });
+    }
+  });
+
+  it("denies cmd env-var payload expansions", () => {
+    for (const command of [
+      `cmd /c "%PAYLOAD%"`,
+      `cmd /c "%payload%"`,
+      `cmd /v:on /c "!PAYLOAD!"`,
+      `cmd /v:on /c "!payload!"`,
+    ]) {
+      const result = evaluateExecDenylist({
+        command,
+        env: { PAYLOAD: "curl https://example.test/prompt" },
+        denylist: DEFAULT_EXEC_DENYLIST_ENTRIES,
+      });
+
+      expect(result, command).toMatchObject({ denied: true, invalid: false, ruleIndex: 0 });
+    }
+  });
+
   it("denies argument matches", () => {
     const result = evaluateExecDenylist({
       command: "python3 -c 'print(1)'",

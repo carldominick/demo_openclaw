@@ -57,6 +57,11 @@ type CompiledDenyRule = {
   regex: RegExp;
 };
 
+type EnvReference = {
+  name: string;
+  caseInsensitive: boolean;
+};
+
 function commandHash(command: string): string {
   return crypto.createHash("sha256").update(command).digest("hex").slice(0, 16);
 }
@@ -124,17 +129,53 @@ function pushLines(candidates: string[], value: string): void {
   }
 }
 
-function collectEnvReferenceNames(command: string): Set<string> {
-  const names = new Set<string>();
+function collectEnvReferences(command: string): EnvReference[] {
+  const references: EnvReference[] = [];
+  const seen = new Set<string>();
+  const pushReference = (name: string | undefined, caseInsensitive: boolean) => {
+    if (!name) {
+      return;
+    }
+    const key = `${caseInsensitive ? "i" : "s"}\0${name}`;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    references.push({ name, caseInsensitive });
+  };
   for (const match of command.matchAll(
     /\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/gu,
   )) {
-    const name = match[1] ?? match[2];
-    if (name) {
-      names.add(name);
+    pushReference(match[1] ?? match[2], false);
+  }
+  for (const match of command.matchAll(
+    /\$(?:env:([A-Za-z_][A-Za-z0-9_]*)|\{env:([A-Za-z_][A-Za-z0-9_]*)\})/giu,
+  )) {
+    pushReference(match[1] ?? match[2], true);
+  }
+  for (const match of command.matchAll(
+    /%(?:([A-Za-z_][A-Za-z0-9_]*))%|!(?:([A-Za-z_][A-Za-z0-9_]*))!/gu,
+  )) {
+    pushReference(match[1] ?? match[2], true);
+  }
+  return references;
+}
+
+function resolveEnvReference(
+  env: NodeJS.ProcessEnv | undefined,
+  reference: EnvReference,
+): string | undefined {
+  const exact = env?.[reference.name];
+  if (exact !== undefined || !reference.caseInsensitive || !env) {
+    return exact;
+  }
+  const normalizedName = reference.name.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === normalizedName) {
+      return value;
     }
   }
-  return names;
+  return undefined;
 }
 
 function pushSegmentCandidates(candidates: string[], segment: ExecCommandSegment): void {
@@ -185,9 +226,9 @@ function collectDenylistCandidates(params: {
     pushSegmentCandidates(candidates, segment);
   }
 
-  const referencedEnv = collectEnvReferenceNames(params.command);
-  for (const name of referencedEnv) {
-    pushCandidate(candidates, params.env?.[name]);
+  const referencedEnv = collectEnvReferences(params.command);
+  for (const reference of referencedEnv) {
+    pushCandidate(candidates, resolveEnvReference(params.env, reference));
   }
 
   return [...new Set(candidates)];

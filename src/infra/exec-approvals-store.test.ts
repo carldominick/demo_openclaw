@@ -497,7 +497,17 @@ describe("exec approvals store helpers", () => {
     expect(allowlist[0]).not.toHaveProperty("commandText");
   });
 
-  it("adds built-in denylist defaults once to existing approvals files", () => {
+  it("keeps built-in denylist defaults for newly created approvals files", () => {
+    const dir = createHomeDir();
+    const approvals = ensureExecApprovals();
+    const patterns = approvals.agents?.["*"]?.denylist?.map((entry) => entry.pattern) ?? [];
+
+    expect(approvals.managedDefaults?.denylistVersion).toBe(1);
+    expect(patterns).toEqual(DEFAULT_EXEC_DENYLIST_ENTRIES.map((entry) => entry.pattern));
+    expect(readApprovalsFile(dir).managedDefaults?.denylistVersion).toBe(1);
+  });
+
+  it("does not add built-in denylist defaults to existing approvals files on upgrade", () => {
     const normalized = normalizeExecApprovals({
       version: 1,
       agents: {
@@ -508,11 +518,11 @@ describe("exec approvals store helpers", () => {
     });
 
     expect(normalized.managedDefaults?.denylistVersion).toBe(1);
-    expect(normalized.agents?.["*"]?.denylist).toEqual(DEFAULT_EXEC_DENYLIST_ENTRIES);
+    expect(normalized.agents?.["*"]?.denylist).toBeUndefined();
     expect(normalized.agents?.["*"]?.allowlist).toHaveLength(1);
   });
 
-  it("preserves valid legacy wildcard denylist strings while adding built-in defaults", () => {
+  it("preserves valid legacy wildcard denylist strings without adding built-in defaults", () => {
     const normalized = normalizeExecApprovals({
       version: 1,
       agents: {
@@ -524,10 +534,10 @@ describe("exec approvals store helpers", () => {
 
     const patterns = normalized.agents?.["*"]?.denylist?.map((entry) => entry.pattern) ?? [];
     expect(patterns).toContain("python\\s+-c");
-    expect(patterns).toContain(DEFAULT_EXEC_DENYLIST_ENTRIES[0]?.pattern);
+    expect(patterns).not.toContain(DEFAULT_EXEC_DENYLIST_ENTRIES[0]?.pattern);
   });
 
-  it("keeps malformed existing wildcard denylist fail-closed while adding built-in defaults", () => {
+  it("keeps malformed existing wildcard denylist fail-closed without adding built-in defaults", () => {
     const normalized = normalizeExecApprovals({
       version: 1,
       agents: {
@@ -539,7 +549,7 @@ describe("exec approvals store helpers", () => {
 
     const patterns = normalized.agents?.["*"]?.denylist?.map((entry) => entry.pattern) ?? [];
     expect(patterns).toContain("");
-    expect(patterns).toContain(DEFAULT_EXEC_DENYLIST_ENTRIES[0]?.pattern);
+    expect(patterns).not.toContain(DEFAULT_EXEC_DENYLIST_ENTRIES[0]?.pattern);
   });
 
   it("does not re-add built-in denylist defaults after they have been removed", () => {
