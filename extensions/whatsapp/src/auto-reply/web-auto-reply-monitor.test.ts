@@ -73,7 +73,7 @@ async function runGroupGating(params: {
     groupHistoryLimit: 10,
     groupMemberNames: new Map(),
     logVerbose: () => {},
-    replyLogger: { debug: () => {} },
+    replyLogger: { debug: () => {}, warn: () => {} },
   });
   return { result, groupHistories };
 }

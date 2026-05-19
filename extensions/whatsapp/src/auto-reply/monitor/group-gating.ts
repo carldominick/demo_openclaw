@@ -46,8 +46,20 @@ type ApplyGroupGatingParams = {
   groupMemberNames: Map<string, Map<string, string>>;
   selfChatMode?: boolean;
   logVerbose: (msg: string) => void;
-  replyLogger: { debug: (obj: unknown, msg: string) => void };
+  replyLogger: {
+    debug: (obj: unknown, msg: string) => void;
+    warn: (obj: unknown, msg: string) => void;
+  };
 };
+
+// One-shot diagnostic so users learn why a group inbound was dropped without
+// enabling verbose mode. Keyed by `${accountId}:${conversationId}` to avoid log
+// spam in active groups. See issue #83777.
+const groupDropWarned = new Set<string>();
+
+export function resetGroupDropWarningsForTests() {
+  groupDropWarned.clear();
+}
 
 function isOwnerSender(baseMentionConfig: MentionConfig, msg: WebInboundMsg) {
   const sender = normalizeE164(getSenderIdentity(msg).e164 ?? "");
@@ -114,6 +126,14 @@ export async function applyGroupGating(params: ApplyGroupGatingParams) {
     params.conversationId,
   );
   if (conversationGroupPolicy.allowlistEnabled && !conversationGroupPolicy.allowed) {
+    const warnKey = `${params.msg.accountId ?? "default"}:${params.conversationId}`;
+    if (!groupDropWarned.has(warnKey)) {
+      groupDropWarned.add(warnKey);
+      params.replyLogger.warn(
+        { conversationId: params.conversationId, accountId: params.msg.accountId },
+        `WhatsApp group ${params.conversationId} not in channels.whatsapp.groups — inbound dropped. Add this group to channels.whatsapp.groups to enable.`,
+      );
+    }
     params.logVerbose(`Skipping group message ${params.conversationId} (not in allowlist)`);
     return { shouldProcess: false };
   }
