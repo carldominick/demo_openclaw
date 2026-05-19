@@ -953,7 +953,9 @@ enum ExecApprovalsStore {
     }
 
     private static func migrateManagedDefaultDenylistEntries(_ entries: inout [ExecDenylistEntry]) {
-        guard let current = self.defaultDenylistEntries.first(where: { $0.id == self.defaultShellNetworkFetchId }) else {
+        guard let current = self.defaultDenylistEntries.first(
+            where: { $0.id == self.defaultShellNetworkFetchId })
+        else {
             return
         }
         for index in entries.indices where entries[index].id == self.defaultShellNetworkFetchId {

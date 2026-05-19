@@ -332,7 +332,11 @@ enum ExecDenylistEvaluator {
         for match in self.matches(#"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))"#, in: command) {
             append(match.first, caseInsensitive: false)
         }
-        for match in self.matches(#"\$(?:env:([A-Za-z_][A-Za-z0-9_]*)|\{env:([A-Za-z_][A-Za-z0-9_]*)\})"#, in: command, options: [.caseInsensitive]) {
+        for match in self.matches(
+            #"\$(?:env:([A-Za-z_][A-Za-z0-9_]*)|\{env:([A-Za-z_][A-Za-z0-9_]*)\})"#,
+            in: command,
+            options: [.caseInsensitive])
+        {
             append(match.first, caseInsensitive: true)
         }
         for match in self.matches(#"%(?:([A-Za-z_][A-Za-z0-9_]*))%|!(?:([A-Za-z_][A-Za-z0-9_]*))!"#, in: command) {
