@@ -13,6 +13,7 @@ import {
   buildGatewaySessionRow,
   capArrayByJsonBytes,
   classifySessionKey,
+  deleteGatewaySessionStoreEntry,
   deriveSessionTitle,
   getSessionDefaults,
   listAgentsForGateway,
@@ -29,6 +30,7 @@ import {
   resolveSessionModelIdentityRef,
   resolveSessionModelRef,
   resolveSessionStoreKey,
+  writeGatewaySessionStoreEntry,
 } from "./session-utils.js";
 
 function resolveSyncRealpath(filePath: string): string {
@@ -163,6 +165,54 @@ describe("gateway session utils", () => {
     expect(listed.totalCount).toBe(5);
     expect(listed.limitApplied).toBe(3);
     expect(listed.hasMore).toBe(true);
+  });
+
+  test("session lists collapse preserved raw external aliases", () => {
+    const cfg = createModelDefaultsConfig({ primary: "openai/gpt-5.4" });
+    const rawKey = "conversation:pair:user_a::user_b:space:space_123";
+    const canonicalKey = `agent:main:${rawKey}`;
+    const store = {
+      [rawKey]: {
+        sessionId: "sess-raw",
+        subject: "Alias Needle",
+        updatedAt: 20,
+      },
+      [canonicalKey]: {
+        sessionId: "sess-raw",
+        subject: "Alias Needle",
+        updatedAt: 30,
+      },
+    } satisfies Record<string, SessionEntry>;
+
+    const listed = listSessionsFromStore({
+      cfg,
+      storePath: "",
+      store,
+      opts: {},
+    });
+    expect(listed.sessions.map((session) => session.key)).toEqual([canonicalKey]);
+    expect(listed.count).toBe(1);
+    expect(listed.totalCount).toBe(1);
+    expect(listed.hasMore).toBe(false);
+
+    const searched = listSessionsFromStore({
+      cfg,
+      storePath: "",
+      store,
+      opts: { search: "alias needle" },
+    });
+    expect(searched.sessions.map((session) => session.key)).toEqual([canonicalKey]);
+    expect(searched.count).toBe(1);
+    expect(searched.totalCount).toBe(1);
+
+    const rawOnly = listSessionsFromStore({
+      cfg,
+      storePath: "",
+      store: { [rawKey]: store[rawKey] },
+      opts: {},
+    });
+    expect(rawOnly.sessions.map((session) => session.key)).toEqual([rawKey]);
+    expect(rawOnly.totalCount).toBe(1);
   });
 
   test("parseGroupKey handles group keys", () => {
@@ -1083,6 +1133,77 @@ describe("gateway session utils", () => {
     expect(result.entry?.sessionId).toBe("sess-fresh");
     expect(store["agent:main:main"]?.sessionId).toBe("sess-fresh");
     expect(store["agent:main:MAIN"]).toBeUndefined();
+  });
+
+  test("migrateAndPruneGatewaySessionStoreKey preserves raw structured external aliases", () => {
+    const cfg = {
+      session: { mainKey: "main" },
+      agents: { list: [{ id: "main", default: true }] },
+    } as OpenClawConfig;
+    const rawKey = "conversation:pair:user_a::user_b:space:space_123";
+    const canonicalKey = `agent:main:${rawKey}`;
+    const store: Record<string, SessionEntry> = {
+      [rawKey]: {
+        sessionId: "sess-raw",
+        updatedAt: 2,
+      } as SessionEntry,
+    };
+
+    const result = migrateAndPruneGatewaySessionStoreKey({
+      cfg,
+      key: rawKey,
+      store,
+    });
+
+    expect(result.primaryKey).toBe(canonicalKey);
+    expect(result.entry?.sessionId).toBe("sess-raw");
+    expect(result.preservedAliasKeys).toEqual([rawKey]);
+    expect(store[canonicalKey]?.sessionId).toBe("sess-raw");
+    expect(store[rawKey]?.sessionId).toBe("sess-raw");
+  });
+
+  test("preserved raw external aliases follow replacement and delete operations", () => {
+    const cfg = {
+      session: { mainKey: "main" },
+      agents: { list: [{ id: "main", default: true }] },
+    } as OpenClawConfig;
+    const rawKey = "conversation:pair:user_a::user_b:space:space_123";
+    const canonicalKey = `agent:main:${rawKey}`;
+    const store: Record<string, SessionEntry> = {
+      [rawKey]: {
+        sessionId: "sess-raw",
+        updatedAt: 2,
+      } as SessionEntry,
+    };
+
+    const migrated = migrateAndPruneGatewaySessionStoreKey({
+      cfg,
+      key: rawKey,
+      store,
+    });
+    const nextEntry = {
+      sessionId: "sess-next",
+      updatedAt: 3,
+    } as SessionEntry;
+
+    writeGatewaySessionStoreEntry({
+      store,
+      primaryKey: migrated.primaryKey,
+      aliasKeys: migrated.preservedAliasKeys,
+      entry: nextEntry,
+    });
+
+    expect(store[canonicalKey]).toBe(nextEntry);
+    expect(store[rawKey]).toBe(nextEntry);
+    expect(
+      deleteGatewaySessionStoreEntry({
+        store,
+        primaryKey: migrated.primaryKey,
+        aliasKeys: migrated.preservedAliasKeys,
+      }),
+    ).toBe(true);
+    expect(store[canonicalKey]).toBeUndefined();
+    expect(store[rawKey]).toBeUndefined();
   });
 
   test("listAgentsForGateway rejects avatar symlink escapes outside workspace", () => {

@@ -889,6 +889,100 @@ export function pruneLegacyStoreKeys(params: {
   }
 }
 
+function resolvePreservedRawExternalStoreKey(params: {
+  cfg: OpenClawConfig;
+  key: string;
+  canonicalKey: string;
+}): string | undefined {
+  const key = normalizeOptionalString(params.key) ?? "";
+  if (!key || key === params.canonicalKey || !key.includes(":")) {
+    return undefined;
+  }
+  const lowered = normalizeLowercaseStringOrEmpty(key);
+  const mainKey = normalizeMainKey(params.cfg.session?.mainKey);
+  if (
+    lowered === "global" ||
+    lowered === "unknown" ||
+    lowered === "main" ||
+    lowered === mainKey ||
+    lowered.startsWith("agent:") ||
+    parseAgentSessionKey(key)
+  ) {
+    return undefined;
+  }
+  return lowered;
+}
+
+function normalizeSessionStoreKeys(keys: Iterable<string | undefined>): string[] {
+  const normalized = new Set<string>();
+  for (const key of keys) {
+    const trimmed = normalizeOptionalString(key ?? "") ?? "";
+    if (trimmed) {
+      normalized.add(trimmed);
+    }
+  }
+  return Array.from(normalized);
+}
+
+function resolvePreservedRawExternalAliasKeys(params: {
+  preservedRawKey: string | undefined;
+  storeKeys: Iterable<string>;
+}): string[] {
+  if (!params.preservedRawKey) {
+    return [];
+  }
+  const aliases = Array.from(params.storeKeys).filter(
+    (key) => normalizeLowercaseStringOrEmpty(key) === params.preservedRawKey,
+  );
+  aliases.push(params.preservedRawKey);
+  return normalizeSessionStoreKeys(aliases);
+}
+
+export function syncGatewaySessionStoreAliases(params: {
+  store: Record<string, SessionEntry>;
+  primaryKey: string;
+  aliasKeys: Iterable<string>;
+}) {
+  const entry = params.store[params.primaryKey];
+  if (!entry) {
+    return;
+  }
+  for (const aliasKey of normalizeSessionStoreKeys(params.aliasKeys)) {
+    if (aliasKey !== params.primaryKey) {
+      params.store[aliasKey] = entry;
+    }
+  }
+}
+
+export function writeGatewaySessionStoreEntry(params: {
+  store: Record<string, SessionEntry>;
+  primaryKey: string;
+  aliasKeys: Iterable<string>;
+  entry: SessionEntry;
+}) {
+  params.store[params.primaryKey] = params.entry;
+  syncGatewaySessionStoreAliases({
+    store: params.store,
+    primaryKey: params.primaryKey,
+    aliasKeys: params.aliasKeys,
+  });
+}
+
+export function deleteGatewaySessionStoreEntry(params: {
+  store: Record<string, SessionEntry>;
+  primaryKey: string;
+  aliasKeys: Iterable<string>;
+}): boolean {
+  let hadEntry = false;
+  for (const key of normalizeSessionStoreKeys([params.primaryKey, ...params.aliasKeys])) {
+    if (params.store[key]) {
+      hadEntry = true;
+    }
+    delete params.store[key];
+  }
+  return hadEntry;
+}
+
 export function migrateAndPruneGatewaySessionStoreKey(params: {
   cfg: OpenClawConfig;
   key: string;
@@ -900,6 +994,15 @@ export function migrateAndPruneGatewaySessionStoreKey(params: {
     store: params.store,
   });
   const primaryKey = target.canonicalKey;
+  const preservedRawKey = resolvePreservedRawExternalStoreKey({
+    cfg: params.cfg,
+    key: params.key,
+    canonicalKey: primaryKey,
+  });
+  const preservedAliasKeys = resolvePreservedRawExternalAliasKeys({
+    preservedRawKey,
+    storeKeys: target.storeKeys,
+  });
   const freshestMatch = resolveFreshestSessionStoreMatchFromStoreKeys(
     params.store,
     target.storeKeys,
@@ -913,9 +1016,16 @@ export function migrateAndPruneGatewaySessionStoreKey(params: {
   pruneLegacyStoreKeys({
     store: params.store,
     canonicalKey: primaryKey,
-    candidates: target.storeKeys,
+    candidates: target.storeKeys.filter(
+      (key) => normalizeLowercaseStringOrEmpty(key) !== preservedRawKey,
+    ),
   });
-  return { target, primaryKey, entry: params.store[primaryKey] };
+  syncGatewaySessionStoreAliases({
+    store: params.store,
+    primaryKey,
+    aliasKeys: preservedAliasKeys,
+  });
+  return { target, primaryKey, entry: params.store[primaryKey], preservedAliasKeys };
 }
 
 export function classifySessionKey(key: string, entry?: SessionEntry): GatewaySessionRow["kind"] {
@@ -2065,13 +2175,47 @@ function sortAndLimitSessionEntries(
   return limit === undefined ? sorted : sorted.slice(0, limit);
 }
 
+function isPreservedRawExternalAliasEntry(params: {
+  cfg: OpenClawConfig;
+  store: Record<string, SessionEntry>;
+  key: string;
+  entry: SessionEntry;
+}): boolean {
+  const canonicalKey = resolveSessionStoreKey({
+    cfg: params.cfg,
+    sessionKey: params.key,
+  });
+  if (!canonicalKey || canonicalKey === params.key) {
+    return false;
+  }
+  const preservedRawKey = resolvePreservedRawExternalStoreKey({
+    cfg: params.cfg,
+    key: params.key,
+    canonicalKey,
+  });
+  if (!preservedRawKey) {
+    return false;
+  }
+  const canonicalEntry = params.store[canonicalKey];
+  if (!canonicalEntry) {
+    return false;
+  }
+  if (canonicalEntry === params.entry) {
+    return true;
+  }
+  const sessionId = normalizeOptionalString(params.entry.sessionId) ?? "";
+  const canonicalSessionId = normalizeOptionalString(canonicalEntry.sessionId) ?? "";
+  return Boolean(sessionId && canonicalSessionId && sessionId === canonicalSessionId);
+}
+
 function filterSessionEntries(params: {
+  cfg: OpenClawConfig;
   store: Record<string, SessionEntry>;
   opts: import("./protocol/index.js").SessionsListParams;
   now: number;
   rowContext?: SessionListRowContext;
 }): SessionEntryPair[] {
-  const { store, opts, now } = params;
+  const { cfg, store, opts, now } = params;
   const rowContext = params.rowContext;
   const includeGlobal = opts.includeGlobal === true;
   const includeUnknown = opts.includeUnknown === true;
@@ -2085,6 +2229,7 @@ function filterSessionEntries(params: {
       : undefined;
 
   let entries = Object.entries(store)
+    .filter(([key, entry]) => !isPreservedRawExternalAliasEntry({ cfg, store, key, entry }))
     .filter(([key]) => {
       if (isCronRunSessionKey(key)) {
         return false;
@@ -2167,6 +2312,7 @@ function filterSessionEntries(params: {
 }
 
 function selectSessionEntries(params: {
+  cfg: OpenClawConfig;
   store: Record<string, SessionEntry>;
   opts: import("./protocol/index.js").SessionsListParams;
   now: number;
@@ -2184,6 +2330,7 @@ function selectSessionEntries(params: {
 }
 
 export function filterAndSortSessionEntries(params: {
+  cfg: OpenClawConfig;
   store: Record<string, SessionEntry>;
   opts: import("./protocol/index.js").SessionsListParams;
   now: number;
@@ -2213,6 +2360,7 @@ export function listSessionsFromStore(params: {
   const hasSpawnedByFilter = typeof opts.spawnedBy === "string" && opts.spawnedBy.length > 0;
 
   const selection = selectSessionEntries({
+    cfg,
     store,
     opts,
     now,
@@ -2282,6 +2430,7 @@ export async function listSessionsFromStoreAsync(params: {
   const hasSpawnedByFilter = typeof opts.spawnedBy === "string" && opts.spawnedBy.length > 0;
 
   const selection = selectSessionEntries({
+    cfg,
     store,
     opts,
     now,
