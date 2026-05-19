@@ -24,6 +24,12 @@ const mocks = vi.hoisted(() => ({
   ensureSystemdUserLingerInteractive: vi.fn(),
   detectSystemdUserLingerFindings: vi.fn(),
   repairSystemdUserLingerFinding: vi.fn(),
+  maybeRunDoctorStartupChannelMaintenance: vi.fn(),
+  detectShellCompletionHealth: vi.fn(),
+  repairShellCompletionHealth: vi.fn(),
+  noteChromeMcpBrowserReadiness: vi.fn(),
+  detectLegacyClawdBrowserProfileResidue: vi.fn(),
+  maybeArchiveLegacyClawdBrowserProfileResidue: vi.fn(),
 }));
 
 vi.mock("../commands/doctor/shared/release-configured-plugin-installs.js", () => ({
@@ -70,6 +76,21 @@ vi.mock("../commands/systemd-linger.js", () => ({
   ensureSystemdUserLingerInteractive: mocks.ensureSystemdUserLingerInteractive,
   detectSystemdUserLingerFindings: mocks.detectSystemdUserLingerFindings,
   repairSystemdUserLingerFinding: mocks.repairSystemdUserLingerFinding,
+}));
+
+vi.mock("./doctor-startup-channel-maintenance.js", () => ({
+  maybeRunDoctorStartupChannelMaintenance: mocks.maybeRunDoctorStartupChannelMaintenance,
+}));
+
+vi.mock("../commands/doctor-completion.js", () => ({
+  detectShellCompletionHealth: mocks.detectShellCompletionHealth,
+  repairShellCompletionHealth: mocks.repairShellCompletionHealth,
+}));
+
+vi.mock("../commands/doctor-browser.js", () => ({
+  noteChromeMcpBrowserReadiness: mocks.noteChromeMcpBrowserReadiness,
+  detectLegacyClawdBrowserProfileResidue: mocks.detectLegacyClawdBrowserProfileResidue,
+  maybeArchiveLegacyClawdBrowserProfileResidue: mocks.maybeArchiveLegacyClawdBrowserProfileResidue,
 }));
 
 function requireDoctorContribution(id: string) {
@@ -129,6 +150,25 @@ describe("doctor health contributions", () => {
     mocks.repairSystemdUserLingerFinding.mockResolvedValue({
       status: "repaired",
       changes: ["Enabled systemd lingering for alice."],
+      warnings: [],
+    });
+    mocks.maybeRunDoctorStartupChannelMaintenance.mockReset();
+    mocks.maybeRunDoctorStartupChannelMaintenance.mockResolvedValue(undefined);
+    mocks.detectShellCompletionHealth.mockReset();
+    mocks.detectShellCompletionHealth.mockResolvedValue([]);
+    mocks.repairShellCompletionHealth.mockReset();
+    mocks.repairShellCompletionHealth.mockResolvedValue({
+      status: "repaired",
+      changes: ["Shell completion repaired."],
+      warnings: [],
+    });
+    mocks.noteChromeMcpBrowserReadiness.mockReset();
+    mocks.noteChromeMcpBrowserReadiness.mockResolvedValue(undefined);
+    mocks.detectLegacyClawdBrowserProfileResidue.mockReset();
+    mocks.detectLegacyClawdBrowserProfileResidue.mockResolvedValue(undefined);
+    mocks.maybeArchiveLegacyClawdBrowserProfileResidue.mockReset();
+    mocks.maybeArchiveLegacyClawdBrowserProfileResidue.mockResolvedValue({
+      changes: ["Archived legacy clawd managed browser profile residue."],
       warnings: [],
     });
   });
@@ -270,6 +310,203 @@ describe("doctor health contributions", () => {
         env: {},
         requireConfirm: true,
       }),
+    );
+  });
+
+  it("runs structured startup channel maintenance repair at its contribution position", async () => {
+    const contribution = requireDoctorContribution("doctor:startup-channel-maintenance");
+    const ctx = {
+      cfg: { channels: { matrix: { homeserver: "https://matrix.example.org" } } },
+      configResult: { cfg: {}, sourceLastTouchedVersion: "2026.5.2-test" },
+      sourceConfigValid: true,
+      prompter: buildDoctorPrompter(true),
+      runtime: { log: vi.fn(), error: vi.fn(), exit: vi.fn() },
+      options: {},
+      env: { OPENCLAW_TEST: "1" },
+      cfgForPersistence: { channels: { matrix: { homeserver: "https://matrix.example.org" } } },
+      configPath: "/tmp/fake-openclaw.json",
+    } as Parameters<(typeof contribution)["run"]>[0];
+
+    await contribution.run(ctx);
+
+    expect(mocks.maybeRunDoctorStartupChannelMaintenance).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cfg: ctx.cfg,
+        runtime: ctx.runtime,
+        shouldRepair: true,
+      }),
+    );
+  });
+
+  it("previews startup channel maintenance during positional dry-run without side effects", async () => {
+    const contribution = requireDoctorContribution("doctor:startup-channel-maintenance");
+    const ctx = {
+      cfg: { channels: { matrix: { homeserver: "https://matrix.example.org" } } },
+      configResult: { cfg: {}, sourceLastTouchedVersion: "2026.5.2-test" },
+      sourceConfigValid: true,
+      prompter: buildDoctorPrompter(true),
+      runtime: { log: vi.fn(), error: vi.fn(), exit: vi.fn() },
+      options: { dryRun: true, diff: true },
+      env: { OPENCLAW_TEST: "1" },
+      cfgForPersistence: { channels: { matrix: { homeserver: "https://matrix.example.org" } } },
+      configPath: "/tmp/fake-openclaw.json",
+    } as Parameters<(typeof contribution)["run"]>[0];
+
+    await contribution.run(ctx);
+
+    expect(mocks.maybeRunDoctorStartupChannelMaintenance).not.toHaveBeenCalled();
+    expect(mocks.note).toHaveBeenCalledWith(
+      "Would run channel plugin startup maintenance.",
+      "Doctor changes",
+    );
+  });
+
+  it("runs structured browser residue repair at the browser contribution position", async () => {
+    const residue = {
+      legacyProfileDir: "/tmp/openclaw-home/browser/clawd",
+      legacyUserDataDir: "/tmp/openclaw-home/browser/clawd/user-data",
+      canonicalUserDataDir: "/tmp/openclaw-home/browser/openclaw/user-data",
+    };
+    mocks.detectLegacyClawdBrowserProfileResidue
+      .mockResolvedValueOnce(residue)
+      .mockResolvedValueOnce(residue)
+      .mockResolvedValueOnce(undefined);
+    const contribution = requireDoctorContribution("doctor:browser");
+    const ctx = {
+      cfg: { browser: { profiles: { openclaw: { color: "#FF4500" } } } },
+      configResult: { cfg: {}, sourceLastTouchedVersion: "2026.5.2-test" },
+      sourceConfigValid: true,
+      prompter: buildDoctorPrompter(true),
+      runtime: { log: vi.fn(), error: vi.fn(), exit: vi.fn() },
+      options: {},
+      env: {},
+      cfgForPersistence: { browser: { profiles: { openclaw: { color: "#FF4500" } } } },
+      configPath: "/tmp/openclaw-home/openclaw.json",
+    } as Parameters<(typeof contribution)["run"]>[0];
+
+    await contribution.run(ctx);
+
+    expect(mocks.noteChromeMcpBrowserReadiness).toHaveBeenCalledWith(ctx.cfg);
+    expect(mocks.maybeArchiveLegacyClawdBrowserProfileResidue).toHaveBeenCalledWith(ctx.cfg, {
+      configDir: "/tmp/openclaw-home",
+    });
+  });
+
+  it("passes dry-run and diff into positional structured repairs before doctor exposes the flags", async () => {
+    const residue = {
+      legacyProfileDir: "/tmp/openclaw-home/browser/clawd",
+      legacyUserDataDir: "/tmp/openclaw-home/browser/clawd/user-data",
+      canonicalUserDataDir: "/tmp/openclaw-home/browser/openclaw/user-data",
+    };
+    mocks.detectLegacyClawdBrowserProfileResidue.mockResolvedValue(residue);
+    const contribution = requireDoctorContribution("doctor:browser");
+    const ctx = {
+      cfg: { browser: { profiles: { openclaw: { color: "#FF4500" } } } },
+      configResult: { cfg: {}, sourceLastTouchedVersion: "2026.5.2-test" },
+      sourceConfigValid: true,
+      prompter: buildDoctorPrompter(true),
+      runtime: { log: vi.fn(), error: vi.fn(), exit: vi.fn() },
+      options: { dryRun: true, diff: true },
+      env: {},
+      cfgForPersistence: { browser: { profiles: { openclaw: { color: "#FF4500" } } } },
+      configPath: "/tmp/openclaw-home/openclaw.json",
+    } as Parameters<(typeof contribution)["run"]>[0];
+
+    await contribution.run(ctx);
+
+    expect(mocks.maybeArchiveLegacyClawdBrowserProfileResidue).not.toHaveBeenCalled();
+    expect(mocks.note).toHaveBeenCalledWith(
+      expect.stringContaining("Would archive legacy clawd managed browser profile residue."),
+      "Doctor changes",
+    );
+  });
+
+  it("runs structured shell completion repair at the shell contribution position", async () => {
+    mocks.detectShellCompletionHealth
+      .mockResolvedValueOnce([
+        {
+          checkId: "core/doctor/shell-completion",
+          severity: "warning",
+          message: "Shell completion cache is missing.",
+          path: "shellCompletion.zsh",
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    const contribution = requireDoctorContribution("doctor:shell-completion");
+    const ctx = {
+      cfg: {},
+      configResult: { cfg: {}, sourceLastTouchedVersion: "2026.5.2-test" },
+      sourceConfigValid: true,
+      prompter: buildDoctorPrompter(true),
+      runtime: { log: vi.fn(), error: vi.fn(), exit: vi.fn() },
+      options: {},
+      env: {},
+      cfgForPersistence: {},
+      configPath: "/tmp/fake-openclaw.json",
+    } as Parameters<(typeof contribution)["run"]>[0];
+
+    await contribution.run(ctx);
+
+    expect(mocks.repairShellCompletionHealth).toHaveBeenCalledWith({
+      options: ctx.options,
+      deps: {
+        confirm: expect.any(Function),
+      },
+    });
+  });
+
+  it("previews shell completion during positional dry-run without installing completion", async () => {
+    mocks.detectShellCompletionHealth.mockResolvedValueOnce([
+      {
+        checkId: "core/doctor/shell-completion",
+        severity: "warning",
+        message: "Shell completion cache is missing.",
+        path: "shellCompletion.zsh",
+      },
+    ]);
+    const contribution = requireDoctorContribution("doctor:shell-completion");
+    const ctx = {
+      cfg: {},
+      configResult: { cfg: {}, sourceLastTouchedVersion: "2026.5.2-test" },
+      sourceConfigValid: true,
+      prompter: buildDoctorPrompter(true),
+      runtime: { log: vi.fn(), error: vi.fn(), exit: vi.fn() },
+      options: { dryRun: true, diff: true },
+      env: {},
+      cfgForPersistence: {},
+      configPath: "/tmp/fake-openclaw.json",
+    } as Parameters<(typeof contribution)["run"]>[0];
+
+    await contribution.run(ctx);
+
+    expect(mocks.repairShellCompletionHealth).not.toHaveBeenCalled();
+    expect(mocks.note).toHaveBeenCalledWith(
+      "Would repair shell completion setup.",
+      "Doctor changes",
+    );
+  });
+
+  it("previews systemd linger during positional dry-run without enabling linger", async () => {
+    vi.spyOn(process, "platform", "get").mockReturnValue("linux");
+    const contribution = requireDoctorContribution("doctor:systemd-linger");
+    const ctx = {
+      cfg: { gateway: { mode: "local" } },
+      configResult: { cfg: {}, sourceLastTouchedVersion: "2026.5.2-test" },
+      sourceConfigValid: true,
+      prompter: buildDoctorPrompter(true),
+      runtime: { log: vi.fn(), error: vi.fn(), exit: vi.fn() },
+      options: { dryRun: true, diff: true },
+      env: {},
+      cfgForPersistence: { gateway: { mode: "local" } },
+      configPath: "/tmp/fake-openclaw.json",
+    } as Parameters<(typeof contribution)["run"]>[0];
+
+    await contribution.run(ctx);
+
+    expect(mocks.repairSystemdUserLingerFinding).not.toHaveBeenCalled();
+    expect(mocks.note).toHaveBeenCalledWith(
+      "Would enable systemd lingering if it is disabled for the Gateway user.",
+      "Doctor changes",
     );
   });
 

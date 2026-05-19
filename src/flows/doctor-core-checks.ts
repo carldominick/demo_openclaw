@@ -717,12 +717,23 @@ const shellCompletionCheck: HealthCheck = {
   async detect(ctx) {
     const { detectShellCompletionHealth } = await import("../commands/doctor-completion.js");
     const options =
-      ctx.mode === "lint"
-        ? { ...ctx.doctor?.options, nonInteractive: true }
-        : ctx.doctor?.options;
+      ctx.mode === "lint" ? { ...ctx.doctor?.options, nonInteractive: true } : ctx.doctor?.options;
     return detectShellCompletionHealth(options);
   },
   async repair(ctx) {
+    if (ctx.dryRun === true) {
+      return {
+        changes: ["Would repair shell completion setup."],
+        effects: [
+          {
+            kind: "file",
+            action: "would-repair-shell-completion",
+            target: "shell completion profile/cache",
+            dryRunSafe: false,
+          },
+        ],
+      };
+    }
     const { repairShellCompletionHealth } = await import("../commands/doctor-completion.js");
     const result = await repairShellCompletionHealth({
       options: ctx.doctor?.options,
@@ -756,10 +767,24 @@ const startupChannelMaintenanceCheck: HealthCheck = {
     ];
   },
   async repair(ctx) {
+    if (ctx.dryRun === true) {
+      return {
+        changes: ["Would run channel plugin startup maintenance."],
+        effects: [
+          {
+            kind: "other",
+            action: "would-run-channel-startup-maintenance",
+            target: "channel plugin startup maintenance",
+            dryRunSafe: false,
+          },
+        ],
+      };
+    }
     const { maybeRunDoctorStartupChannelMaintenance } =
       await import("./doctor-startup-channel-maintenance.js");
     await maybeRunDoctorStartupChannelMaintenance({
       cfg: ctx.cfg,
+      env: ctx.env,
       runtime: ctx.runtime,
       shouldRepair: true,
     });
@@ -808,6 +833,19 @@ const systemdLingerCheck: HealthCheck = {
     );
   },
   async repair(ctx) {
+    if (ctx.dryRun === true) {
+      return {
+        changes: ["Would enable systemd lingering if it is disabled for the Gateway user."],
+        effects: [
+          {
+            kind: "service",
+            action: "would-enable-systemd-linger",
+            target: "systemd user linger",
+            dryRunSafe: false,
+          },
+        ],
+      };
+    }
     const { SYSTEMD_GATEWAY_LINGER_REASON, repairSystemdUserLingerFinding } =
       await import("../commands/systemd-linger.js");
     const result = await repairSystemdUserLingerFinding({

@@ -220,4 +220,58 @@ describe("runDoctorHealthRepairs", () => {
     expect(detectCalls).toBe(1);
     expect(repairContexts[0]).toMatchObject({ dryRun: true, diff: true });
   });
+
+  it("passes diff false and true through the repair API", async () => {
+    const repairContexts: HealthRepairContext[] = [];
+    const checks: HealthCheck[] = [
+      {
+        id: "test/diff-preview",
+        kind: "core",
+        description: "diff preview",
+        async detect() {
+          return [
+            {
+              checkId: "test/diff-preview",
+              severity: "warning",
+              message: "config needs repair",
+              path: "gateway.mode",
+            },
+          ];
+        },
+        async repair(ctx) {
+          repairContexts.push(ctx);
+          return {
+            changes: ["Would set gateway.mode to local."],
+            diffs:
+              ctx.diff === true
+                ? [
+                    {
+                      kind: "config",
+                      path: "gateway.mode",
+                      before: undefined,
+                      after: "local",
+                    },
+                  ]
+                : [],
+          };
+        },
+      },
+    ];
+
+    const withoutDiff = await runDoctorHealthRepairs(ctx({}), {
+      checks,
+      dryRun: true,
+      diff: false,
+    });
+    const withDiff = await runDoctorHealthRepairs(ctx({}), {
+      checks,
+      dryRun: true,
+      diff: true,
+    });
+
+    expect(repairContexts[0]).toMatchObject({ dryRun: true, diff: false });
+    expect(withoutDiff.diffs).toEqual([]);
+    expect(repairContexts[1]).toMatchObject({ dryRun: true, diff: true });
+    expect(withDiff.diffs).toMatchObject([{ kind: "config", path: "gateway.mode" }]);
+  });
 });

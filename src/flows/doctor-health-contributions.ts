@@ -269,7 +269,11 @@ async function runStructuredHealthRepairChecks(
         confirm: (params) => ctx.prompter.confirm(params),
       },
     },
-    { checks },
+    {
+      checks,
+      dryRun: ctx.options.dryRun === true,
+      diff: ctx.options.diff === true,
+    },
   );
   ctx.cfg = result.config;
   if (result.changes.length > 0) {

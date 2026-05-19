@@ -46,12 +46,22 @@ describe("shell completion health", () => {
   });
 
   it("repairs missing completion cache without prompting", async () => {
-    const generateCompletionCache = vi.fn(async () => true);
+    const current = status({ cacheExists: false });
+    const generateCompletionCache = vi.fn(async () => {
+      current.cacheExists = true;
+      return true;
+    });
+
+    expect(shellCompletionStatusToHealthFindings(current)).toContainEqual(
+      expect.objectContaining({
+        message: expect.stringContaining("cache is missing"),
+      }),
+    );
 
     await expect(
       repairShellCompletionHealth({
         deps: {
-          status: status({ cacheExists: false }),
+          status: current,
           generateCompletionCache,
         },
       }),
@@ -60,6 +70,41 @@ describe("shell completion health", () => {
       warnings: [],
     });
     expect(generateCompletionCache).toHaveBeenCalledTimes(1);
+    expect(shellCompletionStatusToHealthFindings(current)).toEqual([]);
+  });
+
+  it("repairs slow dynamic completion profiles and clears the next detection", async () => {
+    const current = status({ cacheExists: false, usesSlowPattern: true });
+    const generateCompletionCache = vi.fn(async () => {
+      current.cacheExists = true;
+      return true;
+    });
+    const installCompletion = vi.fn(async () => {
+      current.profileInstalled = true;
+      current.usesSlowPattern = false;
+    });
+
+    expect(shellCompletionStatusToHealthFindings(current)).toContainEqual(
+      expect.objectContaining({
+        message: expect.stringContaining("slow dynamic completion"),
+      }),
+    );
+
+    const result = await repairShellCompletionHealth({
+      deps: {
+        status: current,
+        generateCompletionCache,
+        installCompletion,
+      },
+    });
+
+    expect(generateCompletionCache).toHaveBeenCalledTimes(1);
+    expect(installCompletion).toHaveBeenCalledWith("zsh", true, "openclaw");
+    expect(result).toMatchObject({
+      changes: [expect.stringContaining("Shell completion upgraded")],
+      warnings: [],
+    });
+    expect(shellCompletionStatusToHealthFindings(current)).toEqual([]);
   });
 
   it("prompts before installing optional completion", async () => {

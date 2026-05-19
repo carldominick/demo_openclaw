@@ -1,8 +1,20 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CORE_HEALTH_CHECKS } from "./doctor-core-checks.js";
 import { maybeRunDoctorStartupChannelMaintenance } from "./doctor-startup-channel-maintenance.js";
 
+const startupMaintenanceMocks = vi.hoisted(() => ({
+  runChannelPluginStartupMaintenance: vi.fn(),
+}));
+
+vi.mock("../channels/plugins/lifecycle-startup.js", () => ({
+  runChannelPluginStartupMaintenance: startupMaintenanceMocks.runChannelPluginStartupMaintenance,
+}));
+
 describe("doctor startup channel maintenance", () => {
+  beforeEach(() => {
+    startupMaintenanceMocks.runChannelPluginStartupMaintenance.mockReset();
+  });
+
   it("runs Matrix startup migration during repair flows", async () => {
     const cfg = {
       channels: {
@@ -77,10 +89,21 @@ describe("doctor startup channel maintenance", () => {
       exit: vi.fn(),
     };
 
+    const cfg = {
+      channels: {
+        matrix: {
+          homeserver: "https://matrix.example.org",
+          userId: "@bot:example.org",
+          accessToken: "tok-123",
+        },
+      },
+    };
+    const env = { OPENCLAW_TEST: "1" };
     const findings = await check?.detect({
       mode: "fix",
       runtime,
-      cfg: {},
+      cfg,
+      env,
     });
 
     expect(findings).toContainEqual(
@@ -89,24 +112,34 @@ describe("doctor startup channel maintenance", () => {
       }),
     );
     await expect(
-      check?.detect(
-        {
-          mode: "fix",
-          runtime,
-          cfg: {},
-        },
-        { findings },
-      ),
-    ).resolves.toEqual([]);
-    await expect(
       check?.repair?.(
         {
           mode: "fix",
           runtime,
-          cfg: {},
+          cfg,
+          env,
         },
         findings ?? [],
       ),
     ).resolves.toEqual({ changes: [] });
+    await expect(
+      check?.detect(
+        {
+          mode: "fix",
+          runtime,
+          cfg,
+          env,
+        },
+        { findings },
+      ),
+    ).resolves.toEqual([]);
+    expect(startupMaintenanceMocks.runChannelPluginStartupMaintenance).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cfg,
+        env,
+        trigger: "doctor-fix",
+        logPrefix: "doctor",
+      }),
+    );
   });
 });

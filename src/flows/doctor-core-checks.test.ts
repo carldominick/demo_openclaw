@@ -253,4 +253,51 @@ metadata: '{"openclaw":{"requires":{"bins":["openclaw-test-missing-skill-bin"]}}
 
     expect(detectShellCompletionHealth).toHaveBeenCalledWith({ nonInteractive: true });
   });
+
+  it("previews converted side-effect repairs as effects without fake diffs", async () => {
+    const runtime = { log() {}, error() {}, exit() {} };
+    const cases = [
+      {
+        id: "core/doctor/shell-completion",
+        expectedAction: "would-repair-shell-completion",
+      },
+      {
+        id: "core/doctor/startup-channel-maintenance",
+        expectedAction: "would-run-channel-startup-maintenance",
+      },
+      {
+        id: "core/doctor/systemd-linger",
+        expectedAction: "would-enable-systemd-linger",
+      },
+    ];
+
+    for (const entry of cases) {
+      const check = CORE_HEALTH_CHECKS.find((candidate) => candidate.id === entry.id);
+      const result = await check?.repair?.(
+        {
+          mode: "fix",
+          runtime,
+          cfg: {},
+          dryRun: true,
+          diff: true,
+        },
+        [
+          {
+            checkId: entry.id,
+            severity: "warning",
+            message: "needs repair",
+          },
+        ],
+      );
+
+      expect(result?.changes).toHaveLength(1);
+      expect(result?.effects).toContainEqual(
+        expect.objectContaining({
+          action: entry.expectedAction,
+          dryRunSafe: false,
+        }),
+      );
+      expect(result?.diffs ?? []).toEqual([]);
+    }
+  });
 });
