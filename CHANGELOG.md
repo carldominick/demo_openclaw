@@ -2,6 +2,12 @@
 
 Docs: https://docs.openclaw.ai
 
+## Unreleased
+
+### Fixes
+
+- Memory/embeddings: close local embedding providers on session timeout to release GPU/model resources. (#83858) Thanks @brokemac79.
+
 ## 2026.5.19
 
 ### Changes
