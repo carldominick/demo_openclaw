@@ -8,6 +8,7 @@ import {
   onDiagnosticEvent,
   resetDiagnosticEventsForTest,
   setDiagnosticsEnabledForProcess,
+  waitForDiagnosticEventsDrained,
 } from "./diagnostic-events.js";
 import {
   createDiagnosticTraceContext,
@@ -413,6 +414,52 @@ describe("diagnostic-events", () => {
     expect(events).toStrictEqual([]);
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(events).toEqual(["tool.execution.started", "model.call.started"]);
+  });
+
+  it("yields between large high-frequency diagnostic event bursts", async () => {
+    const events: string[] = [];
+    onDiagnosticEvent((event) => {
+      events.push(event.type);
+    });
+
+    for (let index = 0; index < 250; index += 1) {
+      emitDiagnosticEvent({
+        type: "model.call.started",
+        runId: `run-${index}`,
+        callId: `call-${index}`,
+        provider: "openai",
+        model: "gpt-5.4",
+      });
+    }
+
+    expect(events).toStrictEqual([]);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toHaveLength(100);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toHaveLength(200);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toHaveLength(250);
+  });
+
+  it("waits for all queued high-frequency diagnostic events to drain", async () => {
+    const events: string[] = [];
+    onDiagnosticEvent((event) => {
+      events.push(event.type);
+    });
+
+    for (let index = 0; index < 250; index += 1) {
+      emitDiagnosticEvent({
+        type: "model.call.started",
+        runId: `run-${index}`,
+        callId: `call-${index}`,
+        provider: "openai",
+        model: "gpt-5.4",
+      });
+    }
+
+    await waitForDiagnosticEventsDrained();
+
+    expect(events).toHaveLength(250);
   });
 
   it("keeps log records off the public diagnostic event stream", async () => {
