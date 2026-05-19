@@ -416,6 +416,7 @@ export async function prepareCliRunContext(
           config: params.config,
         }),
         prompt: preparedPrompt,
+        maxHistoryChars: backendResolved.config.maxReseedHistoryChars,
       });
   systemPrompt = applyPluginTextReplacements(systemPrompt, backendResolved.textTransforms?.input);
   const systemPromptReport = buildSystemPromptReport({
