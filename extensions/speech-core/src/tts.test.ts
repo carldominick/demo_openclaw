@@ -114,6 +114,7 @@ const {
   maybeApplyTtsToPayload,
   resolveTtsConfig,
   synthesizeSpeech,
+  textToSpeech,
   textToSpeechTelephony,
 } = await import("./tts.js");
 
@@ -170,6 +171,10 @@ function requireFirstCallParam(calls: ReadonlyArray<readonly unknown[]>, label: 
 
 function requireFirstSynthesisRequest(label: string): Record<string, unknown> {
   return requireRecord(requireFirstCallParam(synthesizeMock.mock.calls, label), label);
+}
+
+function requireLatestSynthesisRequest(label: string): Record<string, unknown> {
+  return requireRecord(synthesizeMock.mock.calls.at(-1)?.[0], label);
 }
 
 function requireAttempt(attempts: unknown[] | undefined, index: number) {
@@ -672,6 +677,35 @@ describe("speech-core native voice-note routing", () => {
     expect(attempt.reasonCode).toBe("unsupported_for_telephony");
     expect(attempt.persona).toBe("alfred");
     expect(attempt).not.toHaveProperty("personaBinding");
+  });
+
+  it("strips complete emoji and symbol sequences before synthesis when enabled", async () => {
+    let mediaDir: string | undefined;
+    try {
+      const result = await textToSpeech({
+        text: "Ship it 👨‍👩‍👧‍👦 🇺🇸 1️⃣ 👍🏽 🫠 ✓ © text.",
+        cfg: {
+          messages: {
+            tts: {
+              enabled: true,
+              provider: "mock",
+              skipEmojiSymbols: true,
+            },
+          },
+        },
+      });
+
+      expect(result.success).toBe(true);
+      expect(synthesizeMock).toHaveBeenCalledOnce();
+      const request = requireLatestSynthesisRequest("synthesis request");
+      expect(request.text).toMatch(/^Ship it +text\.$/);
+      expect(String(request.text)).not.toMatch(/(?:\u200D|\uFE0F|[\u{1F1E6}-\u{1F1FF}])/u);
+      mediaDir = result.audioPath ? path.dirname(result.audioPath) : undefined;
+    } finally {
+      if (mediaDir) {
+        rmSync(mediaDir, { recursive: true, force: true });
+      }
+    }
   });
 
   it("passes directive overrides to telephony synthesis providers", async () => {

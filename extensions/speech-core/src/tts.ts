@@ -1097,6 +1097,28 @@ function resolveTtsResultVoice(
   );
 }
 
+/**
+ * Strip emoji and symbol characters from text for TTS.
+ * Prevents TTS from speaking "checkmark" for "✓" or "copyright" for "©".
+ */
+const EMOJI_BASE_RE =
+  "[\\u{1F000}-\\u{1FAFF}\\u{2600}-\\u{27BF}\\u{2B05}-\\u{2B07}\\u{2B1B}-\\u{2B1C}\\u{2B50}-\\u{2B55}\\u{2934}-\\u{2935}\\u{3030}\\u{303D}\\u{3297}\\u{3299}]";
+const EMOJI_MODIFIER_RE = "[\\u{1F3FB}-\\u{1F3FF}]?";
+const EMOJI_COMPONENT_RE = `${EMOJI_BASE_RE}\\uFE0F?${EMOJI_MODIFIER_RE}`;
+const EMOJI_SEQUENCE_RE = new RegExp(
+  [
+    "[\\u{1F1E6}-\\u{1F1FF}]{2}",
+    "[#*0-9]\\uFE0F?\\u20E3",
+    `${EMOJI_COMPONENT_RE}(?:\\u200D${EMOJI_COMPONENT_RE})*`,
+    "[\\u00A9\\u00AE\\u2120\\u2122\\u24C5\\u24C6\\u24DC-\\u24DF]\\uFE0F?",
+  ].join("|"),
+  "gu",
+);
+
+function stripEmojiAndSymbols(text: string): string {
+  return text.replace(EMOJI_SEQUENCE_RE, "").replace(/(?:\u200D|\uFE0E|\uFE0F)/gu, "");
+}
+
 export async function textToSpeech(params: {
   text: string;
   cfg: OpenClawConfig;
@@ -1108,7 +1130,16 @@ export async function textToSpeech(params: {
   agentId?: string;
   accountId?: string;
 }): Promise<TtsResult> {
-  const synthesis = await synthesizeSpeech(params);
+  // Apply skipEmojiSymbols filtering from effective TTS config before synthesis.
+  const effectiveTts = resolveEffectiveTtsConfig(params.cfg, {
+    agentId: params.agentId,
+    channelId: params.channel,
+    accountId: params.accountId,
+  });
+  const textToSynthesize = effectiveTts.skipEmojiSymbols
+    ? stripEmojiAndSymbols(params.text)
+    : params.text;
+  const synthesis = await synthesizeSpeech({ ...params, text: textToSynthesize });
   if (!synthesis.success || !synthesis.audioBuffer || !synthesis.fileExtension) {
     return {
       success: false,
@@ -1514,7 +1545,15 @@ export async function textToSpeechStream(params: {
   agentId?: string;
   accountId?: string;
 }): Promise<TtsStreamResult> {
-  const synthesis = await streamSpeech(params);
+  const effectiveTts = resolveEffectiveTtsConfig(params.cfg, {
+    agentId: params.agentId,
+    channelId: params.channel,
+    accountId: params.accountId,
+  });
+  const text = effectiveTts.skipEmojiSymbols
+    ? stripEmojiAndSymbols(params.text)
+    : params.text;
+  const synthesis = await streamSpeech({ ...params, text });
   if (!synthesis.success || !synthesis.audioStream || !synthesis.fileExtension) {
     return {
       success: false,
@@ -1533,8 +1572,12 @@ export async function textToSpeechTelephony(params: {
   prefsPath?: string;
   overrides?: TtsDirectiveOverrides;
 }): Promise<TtsTelephonyResult> {
+  const effectiveTts = resolveEffectiveTtsConfig(params.cfg);
+  const text = effectiveTts.skipEmojiSymbols
+    ? stripEmojiAndSymbols(params.text)
+    : params.text;
   const setup = resolveTtsRequestSetup({
-    text: params.text,
+    text,
     cfg: params.cfg,
     prefsPath: params.prefsPath,
     providerOverride: params.overrides?.provider,
