@@ -237,30 +237,40 @@ async function runCommandOwnerHealth(ctx: DoctorHealthFlowContext): Promise<void
   noteCommandOwnerHealth(ctx.cfg);
 }
 
-async function runStructuredHealthRepairs(ctx: DoctorHealthFlowContext): Promise<void> {
+async function runStructuredHealthRepairChecks(
+  ctx: DoctorHealthFlowContext,
+  checkIds: readonly string[],
+): Promise<void> {
   if (!ctx.prompter.shouldRepair) {
     return;
   }
   const { registerCoreHealthChecks } = await import("./doctor-core-checks.js");
+  const { listHealthChecks } = await import("./health-check-registry.js");
   const { runDoctorHealthRepairs } = await import("./doctor-repair-flow.js");
   const { resolveAgentWorkspaceDir, resolveDefaultAgentId } =
     await import("../agents/agent-scope.js");
   const { note } = await import("../terminal/note.js");
 
   registerCoreHealthChecks();
-  const workspaceDir = resolveAgentWorkspaceDir(ctx.cfg, resolveDefaultAgentId(ctx.cfg));
-  const result = await runDoctorHealthRepairs({
-    mode: "fix",
-    runtime: ctx.runtime,
-    cfg: ctx.cfg,
-    cwd: workspaceDir,
-    configPath: ctx.configPath,
-    env: ctx.env ?? process.env,
-    doctor: {
-      options: ctx.options,
-      confirm: (params) => ctx.prompter.confirm(params),
-    },
+  const checks = listHealthChecks().filter((check) => {
+    return checkIds.includes(check.id);
   });
+  const workspaceDir = resolveAgentWorkspaceDir(ctx.cfg, resolveDefaultAgentId(ctx.cfg));
+  const result = await runDoctorHealthRepairs(
+    {
+      mode: "fix",
+      runtime: ctx.runtime,
+      cfg: ctx.cfg,
+      cwd: workspaceDir,
+      configPath: ctx.configPath,
+      env: ctx.env ?? process.env,
+      doctor: {
+        options: ctx.options,
+        confirm: (params) => ctx.prompter.confirm(params),
+      },
+    },
+    { checks },
+  );
   ctx.cfg = result.config;
   if (result.changes.length > 0) {
     note(result.changes.join("\n"), "Doctor changes");
@@ -268,6 +278,13 @@ async function runStructuredHealthRepairs(ctx: DoctorHealthFlowContext): Promise
   if (result.warnings.length > 0) {
     note(result.warnings.join("\n"), "Doctor warnings");
   }
+}
+
+async function runPositionalStructuredHealthRepair(
+  ctx: DoctorHealthFlowContext,
+  checkId: string,
+): Promise<void> {
+  await runStructuredHealthRepairChecks(ctx, [checkId]);
 }
 
 async function runClaudeCliHealth(ctx: DoctorHealthFlowContext): Promise<void> {
@@ -454,6 +471,7 @@ async function runGatewayServicesHealth(ctx: DoctorHealthFlowContext): Promise<v
 
 async function runStartupChannelMaintenanceHealth(ctx: DoctorHealthFlowContext): Promise<void> {
   if (ctx.prompter.shouldRepair) {
+    await runPositionalStructuredHealthRepair(ctx, "core/doctor/startup-channel-maintenance");
     return;
   }
   const { maybeRunDoctorStartupChannelMaintenance } =
@@ -474,6 +492,9 @@ async function runSecurityHealth(ctx: DoctorHealthFlowContext): Promise<void> {
 async function runBrowserHealth(ctx: DoctorHealthFlowContext): Promise<void> {
   const { noteChromeMcpBrowserReadiness } = await import("../commands/doctor-browser.js");
   await noteChromeMcpBrowserReadiness(ctx.cfg);
+  if (ctx.prompter.shouldRepair) {
+    await runPositionalStructuredHealthRepair(ctx, "core/doctor/browser-clawd-profile-residue");
+  }
 }
 
 async function runOpenAIOAuthTlsHealth(ctx: DoctorHealthFlowContext): Promise<void> {
@@ -531,6 +552,10 @@ async function runHooksModelHealth(ctx: DoctorHealthFlowContext): Promise<void> 
 }
 
 async function runSystemdLingerHealth(ctx: DoctorHealthFlowContext): Promise<void> {
+  if (ctx.prompter.shouldRepair) {
+    await runPositionalStructuredHealthRepair(ctx, "core/doctor/systemd-linger");
+    return;
+  }
   if (
     ctx.options.nonInteractive === true ||
     process.platform !== "linux" ||
@@ -584,6 +609,7 @@ async function runBootstrapSizeHealth(ctx: DoctorHealthFlowContext): Promise<voi
 
 async function runShellCompletionHealth(ctx: DoctorHealthFlowContext): Promise<void> {
   if (ctx.prompter.shouldRepair) {
+    await runPositionalStructuredHealthRepair(ctx, "core/doctor/shell-completion");
     return;
   }
   const { doctorShellCompletion } = await import("../commands/doctor-completion.js");
@@ -776,11 +802,6 @@ export function resolveDoctorHealthContributions(): DoctorHealthContribution[] {
       run: runCommandOwnerHealth,
     }),
     createDoctorHealthContribution({
-      id: "doctor:structured-health-repairs",
-      label: "Structured health repairs",
-      run: runStructuredHealthRepairs,
-    }),
-    createDoctorHealthContribution({
       id: "doctor:legacy-state",
       label: "Legacy state",
       healthCheckIds: ["core/doctor/legacy-state"],
@@ -863,7 +884,7 @@ export function resolveDoctorHealthContributions(): DoctorHealthContribution[] {
     createDoctorHealthContribution({
       id: "doctor:browser",
       label: "Browser",
-      healthCheckIds: ["core/doctor/browser"],
+      healthCheckIds: ["core/doctor/browser", "core/doctor/browser-clawd-profile-residue"],
       run: runBrowserHealth,
     }),
     createDoctorHealthContribution({

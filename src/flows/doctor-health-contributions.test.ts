@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   formatCliCommand: vi.fn((cmd: string) => cmd),
   resolveGatewayService: vi.fn(),
   ensureSystemdUserLingerInteractive: vi.fn(),
+  detectSystemdUserLingerFindings: vi.fn(),
+  repairSystemdUserLingerFinding: vi.fn(),
 }));
 
 vi.mock("../commands/doctor/shared/release-configured-plugin-installs.js", () => ({
@@ -66,6 +68,8 @@ vi.mock("../commands/systemd-linger.js", () => ({
   SYSTEMD_GATEWAY_LINGER_REASON:
     "Gateway runs as a systemd user service. Without lingering, systemd stops the user session on logout/idle and kills the Gateway.",
   ensureSystemdUserLingerInteractive: mocks.ensureSystemdUserLingerInteractive,
+  detectSystemdUserLingerFindings: mocks.detectSystemdUserLingerFindings,
+  repairSystemdUserLingerFinding: mocks.repairSystemdUserLingerFinding,
 }));
 
 function requireDoctorContribution(id: string) {
@@ -112,6 +116,21 @@ describe("doctor health contributions", () => {
     });
     mocks.ensureSystemdUserLingerInteractive.mockReset();
     mocks.ensureSystemdUserLingerInteractive.mockResolvedValue(undefined);
+    mocks.detectSystemdUserLingerFindings.mockReset();
+    mocks.detectSystemdUserLingerFindings.mockResolvedValue([
+      {
+        kind: "disabled",
+        user: "alice",
+        message: "Gateway needs lingering.",
+        fixHint: "Run manually: sudo loginctl enable-linger alice",
+      },
+    ]);
+    mocks.repairSystemdUserLingerFinding.mockReset();
+    mocks.repairSystemdUserLingerFinding.mockResolvedValue({
+      status: "repaired",
+      changes: ["Enabled systemd lingering for alice."],
+      warnings: [],
+    });
   });
 
   afterEach(() => {
@@ -216,19 +235,20 @@ describe("doctor health contributions", () => {
     expect(ids.indexOf("doctor:skills")).toBeLessThan(ids.indexOf("doctor:write-config"));
   });
 
-  it("runs structured repairs before legacy skill repairs and config writes", () => {
+  it("keeps converted structured repairs at their original contribution positions", () => {
     const ids = resolveDoctorHealthContributions().map((entry) => entry.id);
 
-    expect(ids.indexOf("doctor:structured-health-repairs")).toBeGreaterThan(-1);
-    expect(ids.indexOf("doctor:structured-health-repairs")).toBeLessThan(
-      ids.indexOf("doctor:skills"),
+    expect(ids).not.toContain("doctor:structured-health-repairs");
+    expect(ids.indexOf("doctor:startup-channel-maintenance")).toBeGreaterThan(
+      ids.indexOf("doctor:gateway-services"),
     );
-    expect(ids.indexOf("doctor:structured-health-repairs")).toBeLessThan(
-      ids.indexOf("doctor:write-config"),
+    expect(ids.indexOf("doctor:systemd-linger")).toBeGreaterThan(ids.indexOf("doctor:hooks-model"));
+    expect(ids.indexOf("doctor:shell-completion")).toBeGreaterThan(
+      ids.indexOf("doctor:bootstrap-size"),
     );
   });
 
-  it("keeps legacy systemd linger repair available after gateway services repair", async () => {
+  it("runs structured systemd linger repair at the systemd contribution position", async () => {
     vi.spyOn(process, "platform", "get").mockReturnValue("linux");
     const contribution = requireDoctorContribution("doctor:systemd-linger");
     const ctx = {
@@ -245,7 +265,7 @@ describe("doctor health contributions", () => {
 
     await contribution.run(ctx);
 
-    expect(mocks.ensureSystemdUserLingerInteractive).toHaveBeenCalledWith(
+    expect(mocks.repairSystemdUserLingerFinding).toHaveBeenCalledWith(
       expect.objectContaining({
         env: {},
         requireConfirm: true,
