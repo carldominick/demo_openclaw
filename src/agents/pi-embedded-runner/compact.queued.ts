@@ -61,6 +61,7 @@ export async function compactEmbeddedPiSession(
   const agentIds = resolveSessionAgentIds({
     sessionKey: params.sessionKey,
     config: params.config,
+    agentId: params.agentId,
   });
   const agentDir = params.agentDir ?? resolveAgentDir(params.config ?? {}, agentIds.sessionAgentId);
   const resolvedWorkspaceDir = resolveUserPath(params.workspaceDir);
@@ -72,6 +73,7 @@ export async function compactEmbeddedPiSession(
   if (!contextTokenBudget || !Number.isFinite(contextTokenBudget) || contextTokenBudget <= 0) {
     const resolvedCompactionTarget = resolveEmbeddedCompactionTarget({
       config: params.config,
+      agentId: agentIds.sessionAgentId,
       provider: params.provider,
       modelId: params.model,
       authProfileId: params.authProfileId,
@@ -148,6 +150,7 @@ export async function compactEmbeddedPiSession(
         const { sessionAgentId } = resolveSessionAgentIds({
           sessionKey: params.sessionKey,
           config: params.config,
+          agentId: params.agentId,
         });
         const resolvedMessageProvider = params.messageChannel ?? params.messageProvider;
         const hookCtx = {
@@ -196,7 +199,10 @@ export async function compactEmbeddedPiSession(
         let postCompactionSessionFile = delegatedSessionFile ?? params.sessionFile;
         let postCompactionLeafId: string | undefined;
         if (result.ok && result.compacted) {
-          if (shouldRotateCompactionTranscript(params.config) && !delegatedRotatedTranscript) {
+          if (
+            shouldRotateCompactionTranscript(params.config, agentIds.sessionAgentId) &&
+            !delegatedRotatedTranscript
+          ) {
             try {
               const rotation = await rotateTranscriptFileAfterCompaction({
                 sessionFile: params.sessionFile,
@@ -260,6 +266,7 @@ export async function compactEmbeddedPiSession(
             config: params.config,
             sessionKey: params.sessionKey,
             sessionFile: postCompactionSessionFile,
+            agentId: agentIds.sessionAgentId,
           });
         }
         if (
@@ -327,6 +334,7 @@ function buildCompactionContextEngineRuntimeContext(params: {
   const { sessionAgentId } = resolveSessionAgentIds({
     sessionKey: params.params.sessionKey,
     config: params.params.config,
+    agentId: params.params.agentId,
   });
   return {
     ...params.params,
@@ -335,6 +343,7 @@ function buildCompactionContextEngineRuntimeContext(params: {
       messageChannel: params.params.messageChannel,
       messageProvider: params.params.messageProvider,
       agentAccountId: params.params.agentAccountId,
+      agentId: sessionAgentId,
       currentChannelId: params.params.currentChannelId,
       currentThreadTs: params.params.currentThreadTs,
       currentMessageId: params.params.currentMessageId,

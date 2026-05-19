@@ -1,5 +1,6 @@
 import type { OpenClawConfig } from "../../../config/types.openclaw.js";
 import { joinPresentTextSegments } from "../../../shared/text/join-segments.js";
+import { resolveAgentConfig } from "../../agent-scope-config.js";
 import { normalizeStructuredPromptSection } from "../../prompt-cache-stability.js";
 
 export const ATTEMPT_CACHE_TTL_CUSTOM_TYPE = "openclaw.cache-ttl";
@@ -41,6 +42,7 @@ function shouldAppendAttemptCacheTtl(params: {
   timedOutDuringCompaction: boolean;
   compactionOccurredThisAttempt: boolean;
   config?: OpenClawConfig;
+  agentId?: string | null;
   provider: string;
   modelId: string;
   modelApi?: string;
@@ -49,8 +51,13 @@ function shouldAppendAttemptCacheTtl(params: {
   if (params.timedOutDuringCompaction || params.compactionOccurredThisAttempt) {
     return false;
   }
+  const agentContextPruning =
+    params.config && params.agentId
+      ? resolveAgentConfig(params.config, params.agentId)?.contextPruning
+      : undefined;
   return (
-    params.config?.agents?.defaults?.contextPruning?.mode === "cache-ttl" &&
+    (agentContextPruning?.mode ?? params.config?.agents?.defaults?.contextPruning?.mode) ===
+      "cache-ttl" &&
     params.isCacheTtlEligibleProvider(params.provider, params.modelId, params.modelApi)
   );
 }
@@ -62,6 +69,7 @@ export function appendAttemptCacheTtlIfNeeded(params: {
   timedOutDuringCompaction: boolean;
   compactionOccurredThisAttempt: boolean;
   config?: OpenClawConfig;
+  agentId?: string | null;
   provider: string;
   modelId: string;
   modelApi?: string;

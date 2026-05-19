@@ -39,6 +39,7 @@ type CliCompactionDeps = {
     cwd: string;
     agentDir: string;
     cfg?: OpenClawConfig;
+    agentId?: string | null;
     contextTokenBudget?: number;
   }) => SettingsManagerLike | Promise<SettingsManagerLike>;
   applyPiAutoCompactionGuard: (params: {
@@ -124,6 +125,7 @@ async function compactCliTranscript(params: {
   messageChannel?: string;
   agentAccountId?: string;
   senderIsOwner?: boolean;
+  sessionAgentId: string;
   thinkLevel?: Parameters<typeof buildEmbeddedCompactionRuntimeContext>[0]["thinkLevel"];
   extraSystemPrompt?: string;
 }) {
@@ -133,6 +135,7 @@ async function compactCliTranscript(params: {
       messageChannel: params.messageChannel,
       messageProvider: params.messageChannel,
       agentAccountId: params.agentAccountId,
+      agentId: params.sessionAgentId,
       authProfileId: undefined,
       workspaceDir: params.workspaceDir,
       agentDir: params.agentDir,
@@ -212,12 +215,13 @@ export async function runCliTurnCompactionLifecycle(params: {
     cwd: params.workspaceDir,
     agentDir: params.agentDir,
     cfg: params.cfg,
+    agentId: params.sessionAgentId,
     contextTokenBudget,
   });
   await cliCompactionDeps.applyPiAutoCompactionGuard({
     settingsManager,
     contextEngineInfo: contextEngine.info,
-    compactionMode: resolveEffectiveCompactionMode(params.cfg),
+    compactionMode: resolveEffectiveCompactionMode(params.cfg, params.sessionAgentId),
   });
 
   const preemptiveCompaction = cliCompactionDeps.shouldPreemptivelyCompactBeforePrompt({
@@ -260,6 +264,7 @@ export async function runCliTurnCompactionLifecycle(params: {
     messageChannel: params.messageChannel,
     agentAccountId: params.agentAccountId,
     senderIsOwner: params.senderIsOwner,
+    sessionAgentId: params.sessionAgentId,
     thinkLevel: params.thinkLevel,
     extraSystemPrompt: params.extraSystemPrompt,
   });

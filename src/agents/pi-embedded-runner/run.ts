@@ -1721,6 +1721,7 @@ export async function runEmbeddedPiAgent(
                     messageChannel: params.messageChannel,
                     messageProvider: params.messageProvider,
                     agentAccountId: params.agentAccountId,
+                    agentId: sessionAgentId,
                     currentChannelId: params.currentChannelId,
                     currentThreadTs: params.currentThreadTs,
                     currentMessageId: params.currentMessageId,
@@ -1800,6 +1801,7 @@ export async function runEmbeddedPiAgent(
                     config: params.config,
                     sessionKey: params.sessionKey,
                     sessionFile: activeSessionFile,
+                    agentId: sessionAgentId,
                   });
                 }
                 log.info(
@@ -1894,6 +1896,7 @@ export async function runEmbeddedPiAgent(
                     messageChannel: params.messageChannel,
                     messageProvider: params.messageProvider,
                     agentAccountId: params.agentAccountId,
+                    agentId: sessionAgentId,
                     currentChannelId: params.currentChannelId,
                     currentThreadTs: params.currentThreadTs,
                     currentMessageId: params.currentMessageId,

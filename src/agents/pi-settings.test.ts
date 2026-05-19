@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { MIN_PROMPT_BUDGET_RATIO, MIN_PROMPT_BUDGET_TOKENS } from "./pi-compaction-constants.js";
 import {
   applyPiAutoCompactionGuard,
@@ -348,6 +349,29 @@ describe("resolveCompactionReserveTokensFloor", () => {
       }),
     ).toBe(0);
   });
+
+  it("uses per-agent reserveTokensFloor when an agent id is provided", () => {
+    const cfg: OpenClawConfig = {
+      agents: {
+        defaults: {
+          compaction: {
+            reserveTokensFloor: 20_000,
+          },
+        },
+        list: [
+          {
+            id: "worker",
+            compaction: {
+              reserveTokensFloor: 24_000,
+            },
+          },
+        ],
+      },
+    };
+
+    expect(resolveCompactionReserveTokensFloor(cfg, "worker")).toBe(24_000);
+    expect(resolveCompactionReserveTokensFloor(cfg, "other")).toBe(20_000);
+  });
 });
 describe("resolveEffectiveCompactionMode", () => {
   it("defaults to default compaction mode", () => {
@@ -381,6 +405,30 @@ describe("resolveEffectiveCompactionMode", () => {
         agents: { defaults: { compaction: { mode: "default", provider: "deepseek" } } },
       }),
     ).toBe("safeguard");
+  });
+
+  it("prefers per-agent compaction mode and provider overrides", () => {
+    const cfg: OpenClawConfig = {
+      agents: {
+        defaults: {
+          compaction: {
+            mode: "default",
+          },
+        },
+        list: [
+          {
+            id: "worker",
+            compaction: {
+              mode: "safeguard",
+              provider: "anthropic",
+            },
+          },
+        ],
+      },
+    };
+
+    expect(resolveEffectiveCompactionMode(cfg, "worker")).toBe("safeguard");
+    expect(resolveEffectiveCompactionMode(cfg, "other")).toBe("default");
   });
 });
 
