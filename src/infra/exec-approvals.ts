@@ -220,6 +220,7 @@ const DEFAULT_AUTO_ALLOW_SKILLS = false;
 const DEFAULT_SOCKET = "~/.openclaw/exec-approvals.sock";
 const DEFAULT_FILE = "~/.openclaw/exec-approvals.json";
 const DEFAULT_DENYLIST_VERSION = 1;
+const DEFAULT_SHELL_NETWORK_FETCH_ID = "default-shell-network-fetch";
 
 function hashExecApprovalsRaw(raw: string | null): string {
   return crypto
@@ -698,6 +699,7 @@ export function normalizeExecApprovals(file: ExecApprovalsFile): ExecApprovalsFi
     const withIds = ensureAllowlistIds(coerced);
     const allowlist = stripAllowlistCommandText(withIds);
     const coercedDenylist = coerceDenylistEntries(agent.denylist);
+    migrateManagedDefaultDenylistEntries(coercedDenylist);
     const denylist = ensureDenylistIds(coercedDenylist);
     const sanitizedPolicy = sanitizeExecApprovalPolicy(agent);
     const agentChanged =
@@ -733,6 +735,25 @@ export function normalizeExecApprovals(file: ExecApprovalsFile): ExecApprovalsFi
     agents,
   };
   return normalized;
+}
+
+function migrateManagedDefaultDenylistEntries(entries: ExecDenylistEntry[] | undefined): void {
+  if (!Array.isArray(entries)) {
+    return;
+  }
+  const current = DEFAULT_EXEC_DENYLIST_ENTRIES.find(
+    (entry) => entry.id === DEFAULT_SHELL_NETWORK_FETCH_ID,
+  );
+  if (!current) {
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.id !== DEFAULT_SHELL_NETWORK_FETCH_ID) {
+      continue;
+    }
+    entry.pattern = current.pattern;
+    entry.flags = current.flags;
+  }
 }
 
 function createDefaultExecApprovalsFile(): ExecApprovalsFile {

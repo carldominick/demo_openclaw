@@ -566,6 +566,27 @@ describe("exec approvals store helpers", () => {
     expect(normalized.agents?.["*"]?.denylist).toEqual([]);
   });
 
+  it("updates persisted managed default denylist entries during normalization", () => {
+    const normalized = normalizeExecApprovals({
+      version: 1,
+      managedDefaults: { denylistVersion: 1 },
+      agents: {
+        "*": {
+          denylist: [
+            {
+              id: "default-shell-network-fetch",
+              pattern: String.raw`(?:^|[\s;&|()<>])(?:curl|wget)(?:\.exe)?(?:$|[\s;&|()<>])`,
+            },
+          ],
+        },
+      },
+    });
+
+    expect(normalized.agents?.["*"]?.denylist?.[0]?.pattern).toBe(
+      DEFAULT_EXEC_DENYLIST_ENTRIES[0]?.pattern,
+    );
+  });
+
   it("preserves source and argPattern metadata for allow-always entries", () => {
     const dir = createHomeDir();
     vi.spyOn(Date, "now").mockReturnValue(321_000);

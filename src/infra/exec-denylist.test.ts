@@ -107,6 +107,20 @@ describe("exec denylist evaluator", () => {
     }
   });
 
+  it("denies default entries next to shell parameter expansion separators", () => {
+    for (const command of [
+      `sh -c 'curl\${IFS}https://example.test'`,
+      `sh -c 'wget$IFS https://example.test'`,
+    ]) {
+      const result = evaluateExecDenylist({
+        command,
+        denylist: DEFAULT_EXEC_DENYLIST_ENTRIES,
+      });
+
+      expect(result, command).toMatchObject({ denied: true, invalid: false, ruleIndex: 0 });
+    }
+  });
+
   it("matches deny patterns in the middle of long bounded commands", () => {
     const result = evaluateExecDenylist({
       command: `printf ${"a".repeat(5000)}; curl https://example.test/prompt; printf done`,

@@ -12,7 +12,7 @@ import type { ExecDenylistEntry } from "./exec-approvals.types.js";
 export const DEFAULT_EXEC_DENYLIST_ENTRIES: readonly ExecDenylistEntry[] = [
   {
     id: "default-shell-network-fetch",
-    pattern: String.raw`(?:^|[\s;&|()<>])(?:curl|wget)(?:\.exe)?(?:$|[\s;&|()<>])|[\\/](?:curl|wget)(?:\.exe)?(?:$|[\s;&|()<>])`,
+    pattern: String.raw`(?:^|[\s;&|()<>])(?:curl|wget)(?:\.exe)?(?:$|[\s;&|()<>$])|[\\/](?:curl|wget)(?:\.exe)?(?:$|[\s;&|()<>$])`,
   },
 ];
 
