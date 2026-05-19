@@ -2190,4 +2190,81 @@ describe("cron service timer regressions", () => {
 
     expect(shouldDelete).toBe(false);
   });
+
+  it("manual run error on deleteAfterRun at-job does not disable the job", () => {
+    const startedAt = Date.parse("2026-05-19T10:15:00.000Z");
+    const endedAt = startedAt + 100;
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never;
+    const state = createCronServiceState({
+      cronEnabled: true,
+      storePath: "/tmp/cron-manual-error-no-disable.json",
+      log,
+      nowMs: () => endedAt,
+      enqueueSystemEvent: vi.fn(),
+      requestHeartbeat: vi.fn(),
+      runIsolatedAgentJob: createDefaultIsolatedRunner(),
+    });
+    const originalNextRunAtMs = startedAt + 60_000;
+    const job = createIsolatedRegressionJob({
+      id: "manual-error-dar",
+      name: "one-shot reminder",
+      scheduledAt: startedAt,
+      schedule: { kind: "at", at: new Date(startedAt).toISOString() },
+      payload: { kind: "agentTurn", message: "ping" },
+      state: { nextRunAtMs: originalNextRunAtMs },
+    });
+    job.deleteAfterRun = true;
+
+    const shouldDelete = applyJobResult(
+      state,
+      job,
+      { status: "error", error: "permanent failure", startedAt, endedAt },
+      { isManual: true },
+    );
+
+    expect(shouldDelete).toBe(false);
+    expect(job.enabled).toBe(true);
+    expect(job.state.nextRunAtMs).toBe(originalNextRunAtMs);
+    expect(job.state.consecutiveErrors).toBe(0);
+    expect((log as { info: ReturnType<typeof vi.fn> }).info).toHaveBeenCalledWith(
+      { jobId: "manual-error-dar", jobName: "one-shot reminder" },
+      "cron: ignoring error state changes for manual run — job preserved for scheduled execution",
+    );
+  });
+
+  it("manual run transient error on at-job does not rewrite nextRunAtMs", () => {
+    const startedAt = Date.parse("2026-05-19T10:20:00.000Z");
+    const endedAt = startedAt + 100;
+    const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never;
+    const state = createCronServiceState({
+      cronEnabled: true,
+      storePath: "/tmp/cron-manual-transient-no-rewrite.json",
+      log,
+      nowMs: () => endedAt,
+      enqueueSystemEvent: vi.fn(),
+      requestHeartbeat: vi.fn(),
+      runIsolatedAgentJob: createDefaultIsolatedRunner(),
+    });
+    const originalNextRunAtMs = startedAt + 120_000;
+    const job = createIsolatedRegressionJob({
+      id: "manual-transient-at",
+      name: "scheduled task",
+      scheduledAt: startedAt,
+      schedule: { kind: "at", at: new Date(startedAt).toISOString() },
+      payload: { kind: "agentTurn", message: "ping" },
+      state: { nextRunAtMs: originalNextRunAtMs },
+    });
+
+    const shouldDelete = applyJobResult(
+      state,
+      job,
+      { status: "error", error: "timeout", startedAt, endedAt },
+      { isManual: true },
+    );
+
+    expect(shouldDelete).toBe(false);
+    expect(job.enabled).toBe(true);
+    expect(job.state.nextRunAtMs).toBe(originalNextRunAtMs);
+    expect(job.state.consecutiveErrors).toBe(0);
+  });
 });
